@@ -35,6 +35,7 @@ Remotes:
     ehrlinger/hvtiRutilities
 Suggests:
     arrow,
+    bit64,
     duckdb,
     hvtiPlotR,
     jsonlite,
