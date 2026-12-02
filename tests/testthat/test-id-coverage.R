@@ -112,3 +112,23 @@ test_that("the print method names the label and returns its input invisibly", {
   expect_output(expect_invisible(print(res)), "Identifier coverage: vw_CardSurg_Base",
                 fixed = TRUE)
 })
+
+test_that("equal numbers match whatever their storage type", {
+  res <- id_coverage(data.frame(id = c(100000, 2)), "id",
+                     reference = data.frame(id = c(100000L, 3L)))
+  expect_identical(res$n_matched, 1L)
+})
+
+test_that("integer64 identifiers match exactly, and mixing them with doubles is refused", {
+  skip_if_not_installed("bit64")
+  big <- bit64::as.integer64(c("100000000000000", "9007199254740993"))
+  res <- id_coverage(data.frame(id = big), "id", reference = data.frame(id = big[2]))
+  expect_identical(res$n_matched, 1L)
+  expect_error(id_coverage(data.frame(id = 1e14), "id", reference = data.frame(id = big)),
+               class = "hvtiRdatabuild_id_coverage_argument", regexp = "integer64")
+})
+
+test_that("min_match without a reference is refused", {
+  expect_error(id_coverage(data.frame(id = 1), "id", min_match = 1),
+               class = "hvtiRdatabuild_id_coverage_argument", regexp = "`reference`")
+})

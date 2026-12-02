@@ -25,8 +25,8 @@ patient or cohort table.}
 
 \item{min_coverage}{A single number between 0 and 1. Coverage below it fails.}
 
-\item{min_match}{\code{NULL}, or a single number between 0 and 1. A match rate below it fails. With
-\code{NULL}, match rates are reported and never fail.}
+\item{min_match}{\code{NULL}, or a single number between 0 and 1. A match rate below it fails, and
+it needs a \code{reference}. With \code{NULL}, match rates are reported and never fail.}
 
 \item{on_fail}{\code{"error"} stops; \code{"warn"} warns once, naming every failing identifier, and
 returns the result.}
@@ -48,7 +48,9 @@ without a word, and the cohort comes out short.
 \details{
 \strong{Present} means not \code{NA} and, for text, not blank or whitespace-only: the missing rule
 \code{hvtiRutilities::proc_freq()} uses. Text is matched exactly, without trimming. Factors are
-compared as text.
+compared as text. Numbers are compared as numbers, so an integer and a double holding the
+same value match. An \code{integer64} column (as \code{odbc} can return a \code{bigint}) matches only
+another \code{integer64} column, exactly; against an ordinary number it is refused.
 
 \strong{Only counts and rates are reported.} No message, warning or printed result contains an
 identifier value, so the result is safe to show in a rendered report.

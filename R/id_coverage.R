@@ -9,7 +9,9 @@
 #' @details
 #' **Present** means not `NA` and, for text, not blank or whitespace-only: the missing rule
 #' `hvtiRutilities::proc_freq()` uses. Text is matched exactly, without trimming. Factors are
-#' compared as text.
+#' compared as text. Numbers are compared as numbers, so an integer and a double holding the
+#' same value match. An `integer64` column (as `odbc` can return a `bigint`) matches only
+#' another `integer64` column, exactly; against an ordinary number it is refused.
 #'
 #' **Only counts and rates are reported.** No message, warning or printed result contains an
 #' identifier value, so the result is safe to show in a rendered report.
@@ -25,8 +27,8 @@
 #' @param reference `NULL`, or a data frame holding every column in `id_cols`, such as the
 #'   patient or cohort table.
 #' @param min_coverage A single number between 0 and 1. Coverage below it fails.
-#' @param min_match `NULL`, or a single number between 0 and 1. A match rate below it fails. With
-#'   `NULL`, match rates are reported and never fail.
+#' @param min_match `NULL`, or a single number between 0 and 1. A match rate below it fails, and
+#'   it needs a `reference`. With `NULL`, match rates are reported and never fail.
 #' @param on_fail `"error"` stops; `"warn"` warns once, naming every failing identifier, and
 #'   returns the result.
 #' @param label `NULL`, or a single string naming the table in messages.
@@ -67,12 +69,16 @@ id_coverage <- function(data, id_cols, reference = NULL, min_coverage = 1, min_m
       if (.coverage_kind(data[[col]]) != .coverage_kind(reference[[col]])) {
         bad("'", col, "' is ", .coverage_kind(data[[col]]), " in `data` and ",
             .coverage_kind(reference[[col]]), " in `reference`. Convert one side first; ",
-            "it is not coerced, because '00123' and 123 would silently differ.")
+            "it is not coerced, because a conversion can change which values match ",
+            "('00123' against 123, or a double too large to hold an integer64 exactly).")
       }
     }
   }
   .coverage_rate(min_coverage, "min_coverage", bad)
-  if (!is.null(min_match)) .coverage_rate(min_match, "min_match", bad)
+  if (!is.null(min_match)) {
+    .coverage_rate(min_match, "min_match", bad)
+    if (is.null(reference)) bad("`min_match` is set, but there is no `reference` to match against.")
+  }
   if (!is.null(label) &&
         (!is.character(label) || length(label) != 1L || is.na(label) || !nzchar(label))) {
     bad("`label` must be NULL or a single non-empty string.")
@@ -85,8 +91,9 @@ id_coverage <- function(data, id_cols, reference = NULL, min_coverage = 1, min_m
     n_matched <- NA_integer_
     match_rate <- NA_real_
     if (!is.null(reference)) {
-      ref <- .coverage_text(reference[[col]])
-      n_matched <- sum(x[!is.na(x)] %in% ref[!is.na(ref)])
+      ref_present <- !is.na(.coverage_text(reference[[col]]))
+      ref <- .coverage_key(reference[[col]])[ref_present]
+      n_matched <- sum(.coverage_key(data[[col]])[!is.na(x)] %in% ref)
       if (n_present > 0L) match_rate <- n_matched / n_present
     }
     data.frame(id_col = col, n_rows = n_rows, n_present = as.integer(n_present),
@@ -154,14 +161,28 @@ print.id_coverage <- function(x, ...) {
   out
 }
 
-#' Whether an identifier column holds numbers or text
+#' Whether an identifier column holds numbers, integer64 or text
 #'
 #' @param x A column.
-#' @return `"numeric"`, `"text"`, or the column's first class.
+#' @return `"integer64"`, `"numeric"`, `"text"`, or the column's first class.
 #' @keywords internal
 #' @noRd
 .coverage_kind <- function(x) {
+  if (inherits(x, "integer64")) return("integer64")
   if (is.numeric(x)) "numeric" else if (is.character(x) || is.factor(x)) "text" else class(x)[1]
+}
+
+#' Identifier values in the form they are matched on
+#'
+#' Numbers stay numbers, so 100000 and 100000L match: as text one prints as "1e+05".
+#' integer64 and text are matched as exact text; integer64's text is its exact decimal.
+#'
+#' @param x A column.
+#' @return `x` for an ordinary numeric column, otherwise character.
+#' @keywords internal
+#' @noRd
+.coverage_key <- function(x) {
+  if (is.numeric(x) && !inherits(x, "integer64")) x else as.character(x)
 }
 
 #' Refuse a threshold that is not a single number between 0 and 1
