@@ -1,10 +1,10 @@
 # hvtiRdatabuild
 
 Builds analysis-ready clinical datasets from the HVTI data warehouse and verifies them against
-the legacy SAS datasets they replace. Forty-three exports as of 0.3.6, in nine groups: pull
-(`read_study_config()`, `dw_connect()`, `dw_modules()`, `dw_pull()`), pull from master views
-(`pull_master()`, `cohort_query()` and companions), cohort criteria (`criterion()`,
-`review_criterion()`, `apply_review()` and companions), build (`build_dataset()`,
+the legacy SAS datasets they replace. Forty-four exports after 0.3.7, in nine groups: pull
+(`read_study_config()`, `dw_connect()`, `dw_modules()`, `dw_pull()`, `id_coverage()`), pull
+from master views (`pull_master()`, `cohort_query()` and companions), cohort criteria
+(`criterion()`, `review_criterion()`, `apply_review()` and companions), build (`build_dataset()`,
 `derive_vars()` and the cohort record), verify (`snapshot_oracle()`, `compare_built()`),
 analysis sets, dataset publication, master datasets, and source corrections
 (`propose_corrections()`, `decide_corrections()` and companions), plus three deprecated
