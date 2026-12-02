@@ -64,15 +64,15 @@ id_coverage <- function(data, id_cols, reference = NULL, min_coverage = 1, min_m
     absent <- setdiff(id_cols, names(reference))
     if (length(absent)) bad("not in `reference`: ", paste(absent, collapse = ", "), ".")
     for (col in id_cols) {
-      if (.id_kind(data[[col]]) != .id_kind(reference[[col]])) {
-        bad("'", col, "' is ", .id_kind(data[[col]]), " in `data` and ",
-            .id_kind(reference[[col]]), " in `reference`. Convert one side first; ",
+      if (.coverage_kind(data[[col]]) != .coverage_kind(reference[[col]])) {
+        bad("'", col, "' is ", .coverage_kind(data[[col]]), " in `data` and ",
+            .coverage_kind(reference[[col]]), " in `reference`. Convert one side first; ",
             "it is not coerced, because '00123' and 123 would silently differ.")
       }
     }
   }
-  .check_rate(min_coverage, "min_coverage", bad)
-  if (!is.null(min_match)) .check_rate(min_match, "min_match", bad)
+  .coverage_rate(min_coverage, "min_coverage", bad)
+  if (!is.null(min_match)) .coverage_rate(min_match, "min_match", bad)
   if (!is.null(label) &&
         (!is.character(label) || length(label) != 1L || is.na(label) || !nzchar(label))) {
     bad("`label` must be NULL or a single non-empty string.")
@@ -80,12 +80,12 @@ id_coverage <- function(data, id_cols, reference = NULL, min_coverage = 1, min_m
 
   n_rows <- nrow(data)
   rows <- lapply(id_cols, function(col) {
-    x <- .id_text(data[[col]])
+    x <- .coverage_text(data[[col]])
     n_present <- sum(!is.na(x))
     n_matched <- NA_integer_
     match_rate <- NA_real_
     if (!is.null(reference)) {
-      ref <- .id_text(reference[[col]])
+      ref <- .coverage_text(reference[[col]])
       n_matched <- sum(x[!is.na(x)] %in% ref[!is.na(ref)])
       if (n_present > 0L) match_rate <- n_matched / n_present
     }
@@ -146,7 +146,7 @@ print.id_coverage <- function(x, ...) {
 #' @return Character; `NA` where the value is missing, blank or whitespace-only.
 #' @keywords internal
 #' @noRd
-.id_text <- function(x) {
+.coverage_text <- function(x) {
   miss <- is.na(x)
   out <- as.character(x)
   out[miss] <- NA_character_
@@ -160,7 +160,7 @@ print.id_coverage <- function(x, ...) {
 #' @return `"numeric"`, `"text"`, or the column's first class.
 #' @keywords internal
 #' @noRd
-.id_kind <- function(x) {
+.coverage_kind <- function(x) {
   if (is.numeric(x)) "numeric" else if (is.character(x) || is.factor(x)) "text" else class(x)[1]
 }
 
@@ -172,7 +172,7 @@ print.id_coverage <- function(x, ...) {
 #' @return `NULL`, invisibly.
 #' @keywords internal
 #' @noRd
-.check_rate <- function(x, what, bad) {
+.coverage_rate <- function(x, what, bad) {
   if (!is.numeric(x) || length(x) != 1L || is.na(x) || x < 0 || x > 1) {
     bad("`", what, "` must be a single number between 0 and 1.")
   }

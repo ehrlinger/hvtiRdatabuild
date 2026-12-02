@@ -34,6 +34,8 @@ reference:
   - dw_modules
   - dw_pull
   - print.pull_result
+  - id_coverage
+  - print.id_coverage
 
 - title: "Pull: Master views to a study"
   desc: >
