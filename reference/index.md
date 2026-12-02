@@ -43,6 +43,10 @@ and pull the modules the study declares. The pull is read-only.
   : Pull the enabled warehouse modules for a study
 - [`print(`*`<pull_result>`*`)`](https://ehrlinger.github.io/hvtiRdatabuild/reference/print.pull_result.md)
   : Print a pull result
+- [`id_coverage()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/id_coverage.md)
+  : Check identifier coverage on a pulled table
+- [`print(`*`<id_coverage>`*`)`](https://ehrlinger.github.io/hvtiRdatabuild/reference/print.id_coverage.md)
+  : Print an identifier coverage result
 
 ## Pull: Master views to a study
 

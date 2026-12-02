@@ -1,12 +1,13 @@
 # hvtiRdatabuild
 
 Builds analysis-ready clinical datasets from the HVTI data warehouse and
-verifies them against the legacy SAS datasets they replace. Forty-three
-exports as of 0.3.6, in nine groups: pull
+verifies them against the legacy SAS datasets they replace. Forty-four
+exports after 0.3.7, in nine groups: pull
 ([`read_study_config()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/read_study_config.md),
 [`dw_connect()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/dw_connect.md),
 [`dw_modules()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/dw_modules.md),
-[`dw_pull()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/dw_pull.md)),
+[`dw_pull()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/dw_pull.md),
+[`id_coverage()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/id_coverage.md)),
 pull from master views
 ([`pull_master()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/pull_master.md),
 [`cohort_query()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/cohort_query.md)
