@@ -331,6 +331,15 @@ exclusion history through both in order.
 - [`str(`*`<cohort_record>`*`)`](https://ehrlinger.github.io/hvtiRdatabuild/reference/str.cohort_record.md)
   : Safely inspect a cohort record
 
+## Vars: analysis variables
+
+Small actions a study’s `R/vars.R` composes. Each takes a data frame,
+returns it with one new column or filled column, and records what it
+did.
+
+- [`transform_ln()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/transform_ln.md)
+  : Natural-log transform, as a vars action
+
 ## Analysis sets
 
 Write and read declared, checkpointed selections of a study’s built

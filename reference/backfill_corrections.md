@@ -93,7 +93,7 @@ if (requireNamespace("duckdb", quietly = TRUE) &&
   DBI::dbDisconnect(con, shutdown = TRUE)
 }
 #> duckdb keeps downloaded extensions and secrets in a temporary directory:
-#> ℹ /tmp/RtmpwqbROb/duckdb
+#> ℹ /tmp/Rtmp5fELVk/duckdb
 #> This is removed when the R session ends.
 #> • Extensions are re-downloaded each session.
 #> • Secrets are lost.
@@ -101,6 +101,16 @@ if (requireNamespace("duckdb", quietly = TRUE) &&
 #> ℹ Run duckdb(shared_home = FALSE) to accept the temporary directory (and silence this message).
 #> ℹ See ?duckdb_storage for details and alternatives.
 #> key id                               unique     rows 2, null key parts 0, duplicates 0
+#> Warning: `zap_widths()` was deprecated in haven 2.6.0.
+#> ℹ Please use `zap_meta()` instead.
+#> ℹ The deprecated feature was likely used in the hvtiRdatabuild package.
+#>   Please report the issue at
+#>   <https://github.com/ehrlinger/hvtiRdatabuild/issues>.
+#> Warning: `zap_formats()` was deprecated in haven 2.6.0.
+#> ℹ Please use `zap_meta()` instead.
+#> ℹ The deprecated feature was likely used in the hvtiRdatabuild package.
+#>   Please report the issue at
+#>   <https://github.com/ehrlinger/hvtiRdatabuild/issues>.
 #> load: 1 row groups loaded, 0 already present
 #> parity pass: row count match; 0 of 2 columns mismatch; 0 of 2 sampled columns mismatch
 #> parity_full: 0 of 2 columns mismatch

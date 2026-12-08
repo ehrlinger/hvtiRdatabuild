@@ -170,7 +170,7 @@ writeLines(c("name: master_demo2", "key: [id]", paste0("snapshots: ", dir),
              paste0("build_program: ", file.path(dir, "bd.sas"))), cfg_path)
 con <- DBI::dbConnect(duckdb::duckdb())
 #> duckdb keeps downloaded extensions and secrets in a temporary directory:
-#> ℹ /tmp/RtmppOm0Ue/duckdb
+#> ℹ /tmp/RtmpD8lelv/duckdb
 #> This is removed when the R session ends.
 #> • Extensions are re-downloaded each session.
 #> • Secrets are lost.
@@ -179,7 +179,7 @@ con <- DBI::dbConnect(duckdb::duckdb())
 #> ℹ See ?duckdb_storage for details and alternatives.
 dry <- lift_master(read_master_config(cfg_path), con, pq, dialect = "duckdb")
 #> key id                               unique     rows 2, null key parts 0, duplicates 0
-#> dry run: DDL for master_demo2_base_built_demo_cec1958084d9 written to /tmp/RtmppOm0Ue/master252f7000b0e2/built_demo.parquet.ddl.sql
+#> dry run: DDL for master_demo2_base_built_demo_cec1958084d9 written to /tmp/RtmpD8lelv/master251a7bca208e/built_demo.parquet.ddl.sql
 dry$dry_run
 #> [1] TRUE
 ```
@@ -192,6 +192,16 @@ base table, loads it, checks parity, and publishes the view:
 lifted <- lift_master(read_master_config(cfg_path), con, pq, dry_run = FALSE,
                       dialect = "duckdb")
 #> key id                               unique     rows 2, null key parts 0, duplicates 0
+#> Warning: `zap_widths()` was deprecated in haven 2.6.0.
+#> ℹ Please use `zap_meta()` instead.
+#> ℹ The deprecated feature was likely used in the hvtiRdatabuild package.
+#>   Please report the issue at
+#>   <https://github.com/ehrlinger/hvtiRdatabuild/issues>.
+#> Warning: `zap_formats()` was deprecated in haven 2.6.0.
+#> ℹ Please use `zap_meta()` instead.
+#> ℹ The deprecated feature was likely used in the hvtiRdatabuild package.
+#>   Please report the issue at
+#>   <https://github.com/ehrlinger/hvtiRdatabuild/issues>.
 #> load: 1 row groups loaded, 0 already present
 #> parity pass: row count match; 0 of 2 columns mismatch; 0 of 2 sampled columns mismatch
 #> parity_full: 0 of 2 columns mismatch
@@ -294,7 +304,7 @@ prop <- propose_correction(cfg2, con,
                            key_values = list(emrn = "E3"), alt_key = "epic", var_col = "age",
                            expected_prior = 70, new_value = 71, evidence_type = "chart_review",
                            evidence_ref = "invented", asserted_by = "tester", dialect = "duckdb")
-#> Correction c010d6ef2b6860dc0 appended.
+#> Correction caae2fa413f04b2c4 appended.
 prop$verdict
 #> [1] "appended"
 ```
@@ -308,7 +318,7 @@ someone accepts it:
 ``` r
 
 decide_correction(cfg2, con, prop$correction_id, "accept", "tester", dialect = "duckdb")
-#> Decision d336826c0f25754ec (accept) recorded on c010d6ef2b6860dc0.
+#> Decision ded12b0e42caf2811 (accept) recorded on caae2fa413f04b2c4.
 DBI::dbGetQuery(con, "SELECT age FROM master_c WHERE emrn = 'E3'")
 #>   age
 #> 1  71

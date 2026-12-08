@@ -255,7 +255,10 @@ f <- system.file("extdata", "oracle_small.sas7bdat",
                  package = "hvtiRdatabuild")
 surgeon <- haven::read_sas(f)$surgeon
 surgeon                 # the fourth value was written as NA
-#> [1] "Smith" "Jones" "Smith" ""
+#> [1] "Smith" "Jones" "Smith" ""     
+#> attr(,"haven_meta")
+#> <haven::meta_var_sas>
+#> @width: 6
 is.na(surgeon)          # ... and is not NA any more
 #> [1] FALSE FALSE FALSE FALSE
 ```
