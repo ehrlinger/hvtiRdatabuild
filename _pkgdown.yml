@@ -85,6 +85,13 @@ reference:
   - str.derive_result
   - str.cohort_record
 
+- title: "Vars: analysis variables"
+  desc: >
+    Small actions a study's `R/vars.R` composes. Each takes a data frame,
+    returns it with one new column or filled column, and records what it did.
+  contents:
+  - transform_ln
+
 - title: "Analysis sets"
   desc: >
     Write and read declared, checkpointed selections of a study's built dataset.
