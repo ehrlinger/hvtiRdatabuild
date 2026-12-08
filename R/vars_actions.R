@@ -50,7 +50,8 @@
   # action's numeric output.
   if (!is.numeric(existing)) {
     stop(fn, "(): column `", into, "` already exists as ", class(existing)[1L],
-         ", not numeric, so it is not this action's output. Remove it, or name another with `into`.", call. = FALSE)
+         ", not numeric, so it is not this action's output. Remove it, or name another ",
+         "with `into`.", call. = FALSE)
   }
   differ <- xor(is.na(existing), is.na(new))
   both <- !is.na(existing) & !is.na(new)
