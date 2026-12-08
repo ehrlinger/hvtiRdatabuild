@@ -43,9 +43,9 @@ function with its defaults: \code{offset = 0} and \code{scale = 1}, so an adopte
 study agrees without arguments.
 
 A value whose argument is zero or negative gives \code{NA}, as the macro's
-\verb{if (&var) > 0} does, and so does a missing value. The count of such values
-is in the action record, so a column that loses half its values to the log
-says so.
+\verb{if (&var) > 0} does, and so does a missing value. The count of
+non-positive values is in the action record, so a column that loses half
+its values to the log says so.
 }
 \details{
 \strong{Scale and offset are fixed by the study, never computed from the data.}
