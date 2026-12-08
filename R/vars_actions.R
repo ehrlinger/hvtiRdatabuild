@@ -45,13 +45,20 @@
 # values must agree. Agreement means the same missing cells and, where both are
 # present, an absolute difference no larger than `tolerance`.
 .vars_compare_existing <- function(fn, existing, new, into, tolerance) {
-  both <- !is.na(existing) & !is.na(new)
-  differ <- xor(is.na(existing), is.na(new))
+  # Checked on the column's type, not its rows: an all-missing character or
+  # logical column has no row that differs, and would otherwise pass as this
+  # action's numeric output.
   if (!is.numeric(existing)) {
-    differ <- differ | both
-  } else {
-    differ[both] <- abs(existing[both] - new[both]) > tolerance
+    stop(fn, "(): column `", into, "` already exists as ", class(existing)[1L], ", not numeric, so it ",
+         "is not this action's output. Remove it, or name another with `into`.", call. = FALSE)
   }
+  differ <- xor(is.na(existing), is.na(new))
+  both <- !is.na(existing) & !is.na(new)
+  finite <- both & is.finite(existing) & is.finite(new)
+  differ[finite] <- abs(existing[finite] - new[finite]) > tolerance
+  # An infinity agrees only with the same infinity: Inf - Inf is NaN, not 0.
+  infinite <- both & !finite
+  differ[infinite] <- existing[infinite] != new[infinite]
   n_differ <- sum(differ)
   if (n_differ > 0L) {
     stop(fn, "(): column `", into, "` already exists and ", n_differ, " of ", length(new),
@@ -71,9 +78,9 @@
 #' study agrees without arguments.
 #'
 #' A value whose argument is zero or negative gives `NA`, as the macro's
-#' `if (&var) > 0` does, and so does a missing value. The count of such values
-#' is in the action record, so a column that loses half its values to the log
-#' says so.
+#' `if (&var) > 0` does, and so does a missing value. The count of
+#' non-positive values is in the action record, so a column that loses half
+#' its values to the log says so.
 #'
 #' @details
 #' **Scale and offset are fixed by the study, never computed from the data.**

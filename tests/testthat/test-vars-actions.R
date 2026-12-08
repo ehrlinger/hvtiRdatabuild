@@ -76,3 +76,24 @@ test_that("transform_ln() refuses bad input with a message naming it", {
   expect_error(transform_ln(d, "x", tolerance = -1), "`tolerance` must be at least 0")
   expect_error(transform_ln(d, "x", into = "x"), "must name a new column")
 })
+
+test_that("an existing output that is not numeric is refused, even when every value is missing", {
+  for (existing in list(c(NA_character_, NA_character_), c(NA, NA), character(2))) {
+    d <- data.frame(x = c(0, NA))
+    d$x_ln <- existing
+    expect_error(transform_ln(d, "x"), "`x_ln` already exists as (character|logical), not numeric",
+                 info = class(existing))
+  }
+  expect_error(transform_ln(data.frame(x = numeric(), x_ln = character()), "x"),
+               "already exists as character")
+})
+
+test_that("an infinite value agrees with the same infinity on a second pass, and no other", {
+  d <- transform_ln(data.frame(x = c(Inf, 2)), "x")
+  expect_identical(d$x_ln, c(Inf, log(2)))
+  expect_identical(attr(transform_ln(d, "x"), "vars_actions")[[2]]$status, "already present")
+  d$x_ln[1] <- -Inf
+  expect_error(transform_ln(d, "x"), "1 of 2 rows differ")
+  d$x_ln[1] <- 5
+  expect_error(transform_ln(d, "x"), "1 of 2 rows differ")
+})
