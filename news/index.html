@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">hvtiRdatabuild</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.7</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.8</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -39,6 +39,11 @@
       <small>Source: <a href="https://github.com/ehrlinger/hvtiRdatabuild/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.3.8" id="hvtirdatabuild-038">hvtiRdatabuild 0.3.8<a class="anchor" aria-label="anchor" href="#hvtirdatabuild-038"></a></h2>
+<ul><li><p>New <code><a href="../reference/id_coverage.html">id_coverage()</a></code> reports, for each identifier column of a pulled table, how many rows carry a value and how many of those values are found in a reference table, and stops when coverage falls below a threshold (by default, any missing identifier). It reports counts and rates only, never an identifier value (<a href="https://github.com/ehrlinger/hvtiRdatabuild/issues/71" class="external-link">#71</a>).</p></li>
+<li><p>New <code><a href="../reference/transform_ln.html">transform_ln()</a></code>, the first vars action: it writes the natural log of <code>(x + offset) / scale</code> into <code>&lt;col&gt;_ln</code>, with the SAS <code>%ln</code> macro’s defaults, and appends a record of what it did to the data’s <code>"vars_actions"</code> attribute. It refuses to replace an existing column whose values differ, and does nothing when they agree.</p></li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.3.7" id="hvtirdatabuild-037">hvtiRdatabuild 0.3.7<a class="anchor" aria-label="anchor" href="#hvtirdatabuild-037"></a></h2>
 <ul><li><p><code><a href="../reference/read_master_config.html">read_master_config()</a></code> refuses a <code>name</code>, <code>snapshots</code>, <code>current</code> or <code>build_program</code> that yaml did not read as one non-empty string. An unquoted <code>snapshots: .</code> became <code>NA</code>, and <code>name: .inf</code> became <code>"Inf"</code>; the error says to quote the value.</p></li>

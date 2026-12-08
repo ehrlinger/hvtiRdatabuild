@@ -1,5 +1,24 @@
 # Changelog
 
+## hvtiRdatabuild 0.3.8
+
+- New
+  [`id_coverage()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/id_coverage.md)
+  reports, for each identifier column of a pulled table, how many rows
+  carry a value and how many of those values are found in a reference
+  table, and stops when coverage falls below a threshold (by default,
+  any missing identifier). It reports counts and rates only, never an
+  identifier value
+  ([\#71](https://github.com/ehrlinger/hvtiRdatabuild/issues/71)).
+
+- New
+  [`transform_ln()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/transform_ln.md),
+  the first vars action: it writes the natural log of
+  `(x + offset) / scale` into `<col>_ln`, with the SAS `%ln` macro’s
+  defaults, and appends a record of what it did to the data’s
+  `"vars_actions"` attribute. It refuses to replace an existing column
+  whose values differ, and does nothing when they agree.
+
 ## hvtiRdatabuild 0.3.7
 
 - [`read_master_config()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/read_master_config.md)
