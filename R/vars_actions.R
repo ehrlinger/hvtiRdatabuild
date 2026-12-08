@@ -27,7 +27,8 @@
     stop(fn, "(): column `", col, "` is not in the data.", call. = FALSE)
   }
   if (!is.numeric(d[[col]])) {
-    stop(fn, "(): column `", col, "` must be numeric, not ", class(d[[col]])[1L], ".", call. = FALSE)
+    stop(fn, "(): column `", col, "` must be numeric, not ", class(d[[col]])[1L], ".",
+         call. = FALSE)
   }
 }
 
