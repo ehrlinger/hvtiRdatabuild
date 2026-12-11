@@ -154,93 +154,9 @@ byte_fingerprint <- function(path, txt) {
   fingerprint(paste(txt, collapse = "\n"))
 }
 
-# ---- the lexer ----------------------------------------------------------------
-# 🔴 THIS RUNS BEFORE ANYTHING ELSE TOUCHES THE TEXT. A character-level pass,
-# because a regex cannot tell a quote inside a comment from a quote opening a
-# string, and the template itself has an apostrophe in a `*` comment.
-#
-# Drops `/* */` block comments, `* ... ;` and `%* ... ;` statement comments, and
-# `--` T-SQL line comments. Replaces each quoted string (with SAS's doubled-quote
-# escape) by a numbered placeholder; the contents are returned separately only
-# so the caller can classify connection strings, and are then discarded.
-#
-# ⚠️ Limits: macro quoting such as `%str(%')` is not understood, and an
-# unbalanced quote masks the rest of the file. Both err toward masking more.
-sas_lex <- function(txt) {
-  s <- paste(enc2utf8(txt), collapse = "\n")
-  ch <- strsplit(s, "", fixed = TRUE)[[1]]
-  n <- length(ch)
-  if (!n) {
-    return(list(text = "", strings = character(0)))
-  }
-  nxt <- c(ch[-1], "")
-  ws <- grepl("^[[:space:]]$", ch)
-  close_block <- which(ch == "*" & nxt == "/")
-  semis <- which(ch == ";")
-  nls <- which(ch == "\n")
-  quotes <- list("'" = which(ch == "'"), "\"" = which(ch == "\""))
-  first_after <- function(v, i) {
-    v <- v[v > i]
-    if (length(v)) v[[1]] else NA_integer_
-  }
+# The lexer, sas_lex(), lives in scan-common.R: master-copies-scan.R reads
+# build programs with it too.
 
-  out <- character(n)
-  k <- 0L
-  strs <- character(0)
-  i <- 1L
-  at_start <- TRUE
-  while (i <= n) {
-    c1 <- ch[[i]]
-    c2 <- nxt[[i]]
-    if (c1 == "/" && c2 == "*") {
-      j <- first_after(close_block, i + 1L)
-      i <- if (is.na(j)) n + 1L else j + 2L
-      k <- k + 1L
-      out[k] <- " "
-      next
-    }
-    if (c1 == "'" || c1 == "\"") {
-      qp <- quotes[[c1]]
-      j <- i
-      repeat {
-        j <- first_after(qp, j)
-        if (is.na(j)) {
-          j <- n + 1L
-          break
-        }
-        if (j < n && ch[[j + 1L]] == c1) {
-          j <- j + 1L
-          next
-        } # doubled quote
-        break
-      }
-      body <- if (j - 1L >= i + 1L) paste(ch[(i + 1L):(j - 1L)], collapse = "") else ""
-      strs <- c(strs, body)
-      k <- k + 1L
-      out[k] <- paste0(" __s", length(strs), "__ ")
-      at_start <- FALSE
-      i <- j + 1L
-      next
-    }
-    if (at_start && (c1 == "*" || (c1 == "%" && c2 == "*"))) {
-      j <- first_after(semis, i)
-      i <- if (is.na(j)) n + 1L else j + 1L
-      k <- k + 1L
-      out[k] <- " "
-      next
-    }
-    if (c1 == "-" && c2 == "-") {
-      j <- first_after(nls, i)
-      i <- if (is.na(j)) n + 1L else j
-      next
-    }
-    if (c1 == ";") at_start <- TRUE else if (!ws[[i]]) at_start <- FALSE
-    k <- k + 1L
-    out[k] <- c1
-    i <- i + 1L
-  }
-  list(text = paste(out[seq_len(k)], collapse = ""), strings = strs)
-}
 
 # A connection string, reduced to the one thing that may be emitted.
 conn_db_of <- function(s) {
