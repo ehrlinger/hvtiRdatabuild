@@ -198,7 +198,9 @@ sas_headers <- function(paths) {
   # nosyntaxcheck: after one error batch SAS would only syntax-check the rest.
   # work._h is deleted before each file, so a file SAS cannot open never
   # inherits the previous file's names. Names are written as UTF-8.
-  prog <- c("options nosyntaxcheck nonotes nosource noquotelenmax;",
+  # nofmterr: a dataset whose user formats are not loaded (REDCap exports,
+  # say) otherwise fails to open: about 1% of the share on 2026-12-11.
+  prog <- c("options nosyntaxcheck nofmterr nonotes nosource noquotelenmax;",
             sprintf("filename _done %s; data _null_; rc = fdelete('_done'); run; filename _done clear;",
                     q(f("headers.done"))),
             sprintf("data _null_; file %s encoding='utf-8'; run;", q(f("names.csv"))),
