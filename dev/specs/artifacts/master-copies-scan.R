@@ -21,7 +21,8 @@
 #   A. COPIES (always). Every .sas7bdat under --root that has the master's file
 #      name, or is at least --min-size-ratio of its size, has its header read.
 #      Each is classed as `identical` (same size and MD5 as the master's current
-#      build), `near` (column-set Jaccard >= --near), `name_only` (same file name,
+#      build; hashed only when sizes match), `near` (column-set Jaccard >= --near),
+#      `name_only` (same file name,
 #      columns differ more than that) or `unreadable`. Near copies are grouped
 #      by MD5 to count distinct variants, and attributed to studies with the
 #      shared scan definition of a study.
@@ -108,7 +109,6 @@ header_cols <- function(f) {
 canon_cols <- header_cols(canon)
 if (is.null(canon_cols)) stop("The master's current build could not be read.", call. = FALSE)
 canon_size <- file.size(canon)
-canon_md5  <- unname(tools::md5sum(canon))
 canon_rows <- if (count_rows) nrow(haven::read_sas(canon, col_select = 1)) else NA
 
 # ---- A. copies ----------------------------------------------------------------
@@ -134,9 +134,8 @@ classify <- function(f) {
   }
   jac <- length(intersect(cols, canon_cols)) / length(union(cols, canon_cols))
   same_name <- tolower(basename(f)) == tolower(basename(canon))
-  md5 <- if (jac >= near_cut) unname(tools::md5sum(f)) else NA_character_
-  class <- if (!is.na(md5) && md5 == canon_md5) "identical" else
-    if (jac >= near_cut) "near" else if (same_name) "name_only" else "other"
+  md5 <- NA_character_   # filled below, only where sizes collide
+  class <- if (jac >= near_cut) "near" else if (same_name) "name_only" else "other"
   data.frame(path = f, class = class, jaccard = jac,
              extra = length(setdiff(cols, canon_cols)),
              missing = length(setdiff(canon_cols, cols)), md5 = md5)
@@ -146,6 +145,18 @@ copies <- do.call(rbind, c(lapply(cand, classify),
                                            jaccard = numeric(), extra = integer(),
                                            missing = integer(), md5 = character()))))
 copies <- copies[copies$class != "other", , drop = FALSE]
+
+# A master runs to tens of GB, so hash only where it can matter: files of
+# different sizes cannot be identical, and a size held by one file alone
+# already marks a distinct variant.
+near_rows <- which(copies$class == "near")
+near_size <- file.size(copies$path[near_rows])
+collide <- near_size %in% c(canon_size, near_size[duplicated(near_size)])
+copies$md5[near_rows] <- paste0("size:", near_size)
+copies$md5[near_rows[collide]] <- unname(tools::md5sum(copies$path[near_rows[collide]]))
+canon_fp <- if (any(collide & near_size == canon_size)) unname(tools::md5sum(canon)) else
+  paste0("size:", canon_size)
+copies$class[near_rows][copies$md5[near_rows] == canon_fp] <- "identical"
 copies$study <- study_of_factory(root, taxonomy_folders())(copies$path)
 copies$year <- format(file.mtime(copies$path), "%Y")
 
