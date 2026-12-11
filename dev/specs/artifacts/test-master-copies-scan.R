@@ -12,7 +12,7 @@
 self <- sub("^--file=", "",
             grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE))
 here <- if (length(self)) dirname(self[[1]]) else "."
-scan_script <- file.path(here, "master-copies-scan.R")
+scan_script <- normalizePath(file.path(here, "master-copies-scan.R"))
 stopifnot(file.exists(scan_script))
 
 for (p in c("hvtiRutilities", "hvtiRdatabuild", "haven", "jsonlite")) {
@@ -134,6 +134,7 @@ check(isTRUE(res_list[["_provenance"]]$file_list), "provenance records the list"
 fake_sas <- file.path(root, "fake-sas.R")
 writeLines(r"---(
 prog <- readLines(commandArgs(TRUE)[[1]])
+setwd(dirname(commandArgs(TRUE)[[1]]))   # as on the SAS host: cd D && sas headers.sas
 txt <- paste(prog, collapse = "\n")
 stopifnot(grepl("nosyntaxcheck", txt), grepl("delete _h", txt))
 unq <- function(x) gsub("''", "'", x, fixed = TRUE)
@@ -154,7 +155,16 @@ scan <- function(out, ...) suppressWarnings(system2(
   file.path(R.home("bin"), "Rscript"),
   c(scan_script, "--config", cfg, "--root", root, "--out", out, "--min-size-ratio", "0", ...),
   stdout = TRUE, stderr = TRUE))
+# Relative, as typed on lri: the program must still write where the scan reads.
 sdir <- file.path(root, "sas-headers")
+scan <- function(out, ...) {
+  old <- setwd(root); on.exit(setwd(old))
+  suppressWarnings(system2(
+    file.path(R.home("bin"), "Rscript"),
+    c(scan_script, "--config", cfg, "--root", root, "--out", out, "--min-size-ratio", "0",
+      sub(sdir, "sas-headers", c(...), fixed = TRUE)),
+    stdout = TRUE, stderr = TRUE))
+}
 # An unreadable candidate, in a folder whose name holds a quote (quoting).
 put("cardiac/o'brien", "built.sas7bdat", from = file.path(root, "list.tsv"))
 via_sas <- file.path(root, "via-sas.json")

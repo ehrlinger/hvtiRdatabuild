@@ -111,6 +111,12 @@ sas_dir    <- getarg("--sas-dir")
 if (headers == "sas" && is.null(sas_dir)) {
   stop("--headers sas needs --sas-dir <a folder SAS can reach, under /studies>.", call. = FALSE)
 }
+if (!is.null(sas_dir)) {
+  # Absolute: SAS runs the program from inside this folder, on another host,
+  # so a relative path in it would point somewhere else.
+  dir.create(sas_dir, recursive = TRUE, showWarnings = FALSE)
+  sas_dir <- normalizePath(sas_dir)
+}
 emit_names <- hasflag("--emit-names")
 count_rows <- hasflag("--rows")
 dsn        <- getarg("--dsn")
@@ -150,7 +156,6 @@ if (!file.exists(canon)) {
 # written by the program's last step, marks a finished SAS run. The folder
 # names paths: keep it under /studies/general/_development, like --paths-out.
 sas_headers <- function(paths) {
-  dir.create(sas_dir, recursive = TRUE, showWarnings = FALSE)
   f <- function(x) file.path(sas_dir, x)
   q <- function(x) paste0("'", gsub("'", "''", x, fixed = TRUE), "'")
   listed <- if (file.exists(f("headers.paths"))) readLines(f("headers.paths"), warn = FALSE)
