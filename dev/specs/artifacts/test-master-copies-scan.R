@@ -133,5 +133,29 @@ bad <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),
 check(any(grepl("got: malformed", bad)), "a second --join-check is validated")
 check(!file.exists(file.path(root, "bad.json")), "a malformed spec writes no output")
 
+# Sampled fingerprint (--sample-mb): a file larger than the budget is hashed
+# on evenly spaced blocks, not read whole. Add a near copy the SAME size as the
+# master with different values: it must not pass as identical, and the true
+# copy must still match. The fixture files are 16 KB, so a 4 KB budget samples.
+eps <- frame(cols10); eps[] <- lapply(eps, function(x) x + 100)
+put("cardiac/epsilon", "built_old.sas7bdat", eps)
+check(file.size(file.path(root, "cardiac/epsilon", folder, "built_old.sas7bdat")) ==
+        file.size(file.path(mdir, "built.sas7bdat")), "the fixture collides on size")
+sampled <- file.path(root, "sampled.json")
+slog <- system2(file.path(R.home("bin"), "Rscript"),
+                c(scan_script, "--config", cfg, "--root", root, "--out", sampled,
+                  "--min-size-ratio", "0", "--sample-mb", "0.004"),
+                stdout = TRUE, stderr = TRUE)
+if (!file.exists(sampled)) stop("sampled scan wrote no output:\n", paste(slog, collapse = "\n"))
+res_s <- jsonlite::fromJSON(sampled)
+check(res_s$copies$identical == 1, "sampling still finds the one true copy")
+check(res_s$copies$near == 2, "the same-size rebuild is near, not identical")
+check(res_s$copies$distinct_variants == 3, "three distinct variants under sampling")
+check(grepl("sampled", res_s[["_provenance"]]$fingerprint), "provenance says the hash is sampled")
+check(any(grepl("^header 1/", slog)) && any(grepl("^fingerprint 1/", slog)),
+      "progress is printed per candidate")
+check(!any(grepl(root, grep("^(header|fingerprint) ", slog, value = TRUE), fixed = TRUE)),
+      "progress lines carry no paths")
+
 unlink(root, recursive = TRUE)
 cat("PASS: master-copies-scan (parts A and B)\n")
