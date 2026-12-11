@@ -136,7 +136,7 @@ writeLines(r"---(
 prog <- readLines(commandArgs(TRUE)[[1]])
 setwd(dirname(commandArgs(TRUE)[[1]]))   # as on the SAS host: cd D && sas headers.sas
 txt <- paste(prog, collapse = "\n")
-stopifnot(grepl("nosyntaxcheck", txt), grepl("nofmterr", txt), grepl("delete _h", txt), grepl("fdelete('_done')", txt, fixed = TRUE))
+stopifnot(grepl("nosyntaxcheck", txt), grepl("nofmterr", txt), grepl("validvarname=any", txt), grepl("delete _h", txt), grepl("fdelete('_done')", txt, fixed = TRUE))
 unq <- function(x) gsub("''", "'", x, fixed = TRUE)
 paths <- unq(sub(".*data='(.*)' out=.*", "\\1", grep("^proc contents", prog, value = TRUE)))
 puts <- grep("put \"[0-9]+,\"", prog, value = TRUE)
