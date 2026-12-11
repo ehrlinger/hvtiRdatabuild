@@ -123,6 +123,59 @@ check(identical(res_list$copies, res$copies), "--file-list reproduces the walk's
 check(any(grepl("3 malformed, 1 outside", log)), "the list's rejects are reported")
 check(isTRUE(res_list[["_provenance"]]$file_list), "provenance records the list")
 
+# --headers sas reads column names through one SAS batch of PROC CONTENTS,
+# because haven reads a whole compressed file to find them (2026-12-11: 36 GB
+# read for one header on lri). CI has no SAS, so a stand-in answers the
+# generated program with haven: this checks the plumbing (quoting, per-file
+# index, unreadable files), not SAS itself. The stand-in also refuses any
+# program that lacks nosyntaxcheck or the per-file delete of work._h.
+fake_r <- file.path(root, "fake-sas.R")
+writeLines(r"---(
+a <- commandArgs(TRUE)
+prog <- readLines(a[[match("-sysin", a) + 1L]])
+writeLines("fake SAS log", a[[match("-log", a) + 1L]])
+txt <- paste(prog, collapse = "\n")
+stopifnot(grepl("nosyntaxcheck", txt), grepl("delete _h", txt))
+unq <- function(x) gsub("''", "'", x, fixed = TRUE)
+paths <- unq(sub(".*data='(.*)' out=.*", "\\1", grep("^proc contents", prog, value = TRUE)))
+puts <- grep("^data _null_", prog, value = TRUE)
+csv <- unq(sub(".*file '(.*)' mod;.*", "\\1", puts[[1]]))
+idx <- as.integer(sub('.*put "([0-9]+),".*', "\\1", puts))
+for (j in seq_along(paths)) {
+  nm <- tryCatch(names(haven::read_sas(paths[[j]], n_max = 0)), error = function(e) NULL)
+  if (length(nm)) cat(paste0(idx[[j]], ", ", toupper(nm), "   "), file = csv, sep = "\n", append = TRUE)
+}
+)---", fake_r)
+fake <- file.path(root, "fake-sas")
+writeLines(c("#!/bin/sh", paste0('exec "', file.path(R.home("bin"), "Rscript"), '" "', fake_r, '" "$@"')), fake)
+Sys.chmod(fake, "0755")
+# An unreadable candidate, with a quote in its folder name to test quoting.
+put("cardiac/o'brien", "built.sas7bdat", from = file.path(root, "list.tsv"))
+via_sas <- file.path(root, "via-sas.json")
+hlog <- system2(file.path(R.home("bin"), "Rscript"),
+                c(scan_script, "--config", cfg, "--root", root, "--out", via_sas,
+                  "--min-size-ratio", "0", "--headers", "sas", "--sas", fake),
+                stdout = TRUE, stderr = TRUE)
+if (!file.exists(via_sas)) stop("SAS-header scan wrote no output:\n", paste(hlog, collapse = "\n"))
+via_haven <- file.path(root, "via-haven.json")
+invisible(system2(file.path(R.home("bin"), "Rscript"),
+                  c(scan_script, "--config", cfg, "--root", root, "--out", via_haven,
+                    "--min-size-ratio", "0"), stdout = TRUE, stderr = TRUE))
+res_sas <- jsonlite::fromJSON(via_sas); res_hav <- jsonlite::fromJSON(via_haven)
+check(identical(res_sas$copies, res_hav$copies), "SAS headers give the haven result")
+check(res_sas$copies$unreadable == 1, "a file SAS cannot read is unreadable")
+check(identical(res_sas[["_provenance"]]$headers, "sas"), "provenance records the header reader")
+unlink(file.path(root, "cardiac/o'brien"), recursive = TRUE)
+
+# A SAS command that is not there must stop the scan, not mark every file
+# unreadable.
+nosas <- file.path(root, "nosas.json")
+nlog <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),
+                                 c(scan_script, "--config", cfg, "--root", root, "--out", nosas,
+                                   "--headers", "sas", "--sas", file.path(root, "no-such-sas")),
+                                 stdout = TRUE, stderr = TRUE))
+check(!file.exists(nosas) && any(grepl("SAS", nlog)), "a missing SAS command stops the scan")
+
 # Every --join-check is read: a malformed SECOND spec must stop the scan
 # before the walk (#135 review: getarg() kept only the first).
 bad <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),

@@ -14,8 +14,11 @@
 #
 #   Rscript master-copies-scan.R --config master.yml --root /studies
 #   Rscript master-copies-scan.R --config master.yml --root /studies \
-#     --file-list sas7bdat.list.tsv
+#     --file-list sas7bdat.list.tsv --headers sas
 #
+# --headers sas reads column names with PROC CONTENTS in one SAS batch (--sas
+# names the command, default `sas`). Use it on the share: haven reads a whole
+# compressed dataset to find its names.
 # --file-list reads `size<TAB>path` lines, as written by
 #   find /studies -type f -iname '*.sas7bdat' -printf '%s\t%p\n'
 # in place of walking --root. Paths outside --root are ignored. A list cut short
@@ -56,7 +59,8 @@
 #
 # 🔴 PRIVACY CONTRACT.
 #
-#   - Only headers are read (`n_max = 0`), except under --rows, which reads one
+#   - Only headers are read (`n_max = 0`, or PROC CONTENTS under --headers sas,
+#     which is the one to use on a share of compressed datasets), except under --rows, which reads one
 #     column of the current build to count its rows. No value is printed or
 #     written.
 #   - The build program goes through a lexer FIRST that drops comments and
@@ -100,6 +104,9 @@ if (length(sample_mb) != 1L || !is.finite(sample_mb) || sample_mb * 2^20 < 16) {
   stop("--sample-mb must be a number giving at least 16 bytes (16 blocks of one byte)",
        call. = FALSE)
 }
+headers    <- getarg("--headers", "haven")
+if (!headers %in% c("haven", "sas")) stop("--headers takes haven or sas, got: ", headers, call. = FALSE)
+sas_cmd    <- getarg("--sas", "sas")
 emit_names <- hasflag("--emit-names")
 count_rows <- hasflag("--rows")
 dsn        <- getarg("--dsn")
@@ -130,7 +137,52 @@ if (!file.exists(canon)) {
   stop("The master's current build is not readable: ", canon,
        "\n  If it is on a network share, check that it is mounted.", call. = FALSE)
 }
+# haven (ReadStat) finds column names by passing over the file's metadata
+# pages. In a COMPRESSED dataset every page is one, so it reads the whole file:
+# on 2026-12-11 one header read 36 GB at under 2 MB/s. PROC CONTENTS reads the
+# descriptor only. --headers sas runs one SAS batch for a list of files and
+# returns, per file, its lowercased column names or NULL when SAS could not
+# read it. The batch log names paths, so it stays in a temp dir and is removed.
+sas_headers <- function(paths) {
+  dir <- tempfile("sas-headers-"); dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE))
+  csv <- file.path(dir, "names.csv"); prog <- file.path(dir, "headers.sas")
+  q <- function(x) paste0("'", gsub("'", "''", x, fixed = TRUE), "'")
+  # nosyntaxcheck: after an error, batch SAS would otherwise only check the
+  # syntax of every later step. work._h is deleted before each file so a file
+  # SAS cannot open never inherits the previous file's names.
+  writeLines(c("options nosyntaxcheck nonotes nosource;",
+               unlist(lapply(seq_along(paths), function(i) c(
+                 "proc datasets lib=work nolist nowarn; delete _h; quit;",
+                 sprintf("proc contents data=%s out=work._h(keep=name) noprint; run;", q(paths[[i]])),
+                 sprintf("data _null_; set work._h; file %s mod; put \"%d,\" name; run;", q(csv), i))))),
+             prog)
+  cat(sprintf("headers via SAS: %d file(s)\n", length(paths))); flush(stdout())
+  t0 <- Sys.time()
+  status <- suppressWarnings(tryCatch(
+    system2(sas_cmd, c("-sysin", prog, "-log", file.path(dir, "headers.log"),
+                       "-print", file.path(dir, "headers.lst")), stdout = FALSE, stderr = FALSE),
+    error = function(e) 127L))
+  # SAS exits 1 or 2 when some files fail, which is expected; no log means it never ran.
+  if (identical(as.integer(status), 127L) || !file.exists(file.path(dir, "headers.log")) &&
+      !file.exists(csv)) {
+    stop("SAS did not run (", sas_cmd, "). Use --sas to name the command, or --headers haven.",
+         call. = FALSE)
+  }
+  out <- vector("list", length(paths))
+  if (file.exists(csv)) {
+    ln <- readLines(csv, warn = FALSE)
+    idx <- as.integer(sub(",.*", "", ln))
+    nm <- tolower(trimws(sub("^[^,]*,", "", ln)))
+    for (i in unique(idx)) out[[i]] <- nm[idx == i]
+  }
+  cat(sprintf("headers via SAS: done in %.0f s, %d unreadable\n",
+              as.numeric(difftime(Sys.time(), t0, units = "secs")),
+              sum(vapply(out, is.null, TRUE)))); flush(stdout())
+  out
+}
 header_cols <- function(f) {
+  if (headers == "sas") return(sas_headers(f)[[1]])
   tryCatch(tolower(names(haven::read_sas(f, n_max = 0))), error = function(e) NULL)
 }
 canon_cols <- header_cols(canon)
@@ -176,11 +228,16 @@ cand <- cand[normalizePath(cand, mustWork = FALSE) !=
                normalizePath(canon, mustWork = FALSE)]
 
 n_cand <- length(cand)
+cand_cols <- if (headers == "sas" && n_cand) sas_headers(cand) else NULL
 classify <- function(i) {
   f <- cand[[i]]
-  # Progress, no path: a share read can stall for hours on one file.
-  cat(sprintf("header %d/%d\n", i, n_cand)); flush(stdout())
-  cols <- header_cols(f)
+  if (!is.null(cand_cols)) {
+    cols <- cand_cols[[i]]
+  } else {
+    # Progress, no path: a share read can stall for hours on one file.
+    cat(sprintf("header %d/%d\n", i, n_cand)); flush(stdout())
+    cols <- header_cols(f)
+  }
   if (is.null(cols)) {
     return(data.frame(path = f, class = "unreadable", jaccard = NA_real_,
                       extra = NA_integer_, missing = NA_integer_, md5 = NA_character_))
@@ -374,6 +431,7 @@ out <- list(
     hvtiRdatabuild = as.character(utils::packageVersion("hvtiRdatabuild")),
     file_list = !is.null(file_list),
     min_size_ratio = size_ratio, near = near_cut, emit_names = emit_names,
+    headers = headers,
     fingerprint = sprintf(paste("size; where sizes collide, md5 of a %g MB sample",
                                 "(16 evenly spaced blocks), or of the whole file if smaller:",
                                 "identical means identical on the sample, sampled"), sample_mb)
