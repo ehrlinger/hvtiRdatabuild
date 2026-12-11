@@ -24,7 +24,8 @@ for (p in c("hvtiRutilities", "hvtiRdatabuild", "haven", "jsonlite")) {
 
 root <- file.path(tempdir(), paste0("copies-fixture-", Sys.getpid()))
 folder <- unique(hvtiRutilities::hvti_taxonomy()$folder)[[1]]
-mdir <- file.path(root, "general", "master")
+# The master lives in a study of its own ("home"), as DATA_WAREHOUSE does.
+mdir <- file.path(root, "cardiac", "home", folder)
 dir.create(mdir, recursive = TRUE)
 
 cols10 <- paste0("v", 1:10)
@@ -32,7 +33,9 @@ frame <- function(cols, n = 50) {
   as.data.frame(stats::setNames(lapply(cols, function(i) seq_len(n)), cols))
 }
 write_sas7 <- function(df, path) suppressWarnings(haven::write_sas(df, path))
-write_sas7(frame(cols10), file.path(mdir, "built.sas7bdat"))
+# Enough rows that a cohort subset is a smaller file (pages are 16 KB).
+n_master <- 5000
+write_sas7(frame(cols10, n_master), file.path(mdir, "built.sas7bdat"))
 
 writeLines(c(
   "/* select z.* from hidden.dbo.vw_commented */",
@@ -61,9 +64,12 @@ put <- function(study, file, df = NULL, from = NULL) {
   if (!is.null(from)) invisible(file.copy(from, file.path(d, file))) else write_sas7(df, file.path(d, file))
 }
 put("cardiac/alpha", "built.sas7bdat", from = file.path(mdir, "built.sas7bdat"))  # identical
-put("cardiac/beta", "mitral.sas7bdat", frame(c(cols10, "extra1")))                # near, renamed
+put("cardiac/beta", "mitral.sas7bdat", frame(c(cols10, "extra1")))                # cohort subset, renamed
 put("cardiac/gamma", "built.sas7bdat", frame(c("x1", "x2")))                      # name only
 put("cardiac/delta", "small.sas7bdat", frame("y1", n = 2))                        # unrelated
+put("cardiac/home", "built_old.sas7bdat", frame(cols10[1:9]))                     # older build, home study
+put("cardiac/wide", "study.sas7bdat", frame(c(cols10[1:8], paste0("s", 1:5))))    # 80% of the master, 5 own columns
+put("cardiac/narrow", "study.sas7bdat", frame(cols10[1:7]))                       # 70%: not a copy
 
 out <- file.path(root, "out.json")
 tsv <- file.path(root, "paths.tsv")
@@ -76,12 +82,19 @@ if (!file.exists(out)) stop("scan wrote no output:\n", paste(status, collapse = 
 res <- jsonlite::fromJSON(out)
 check <- function(ok, what) if (!isTRUE(ok)) stop("FAIL: ", what, call. = FALSE)
 
+# Containment (share of the master's columns a file holds), not Jaccard: the
+# 2026-12-11 run dropped older builds and study copies that ADD columns.
 check(res$copies$identical == 1, "one byte-identical copy")
-check(res$copies$near == 1, "one near copy, found despite its new name")
+check(res$copies$copies == 3, "three copies: a renamed cohort subset, an older build, a widened one")
+check(res$copies$row_subset == 3 && res$copies$full_size == 0, "all three are smaller than the master")
 check(res$copies$name_only == 1, "one same-name file with other columns")
-check(res$copies$studies_holding_a_copy == 2, "copies in two studies")
-check(res$copies$distinct_variants == 2, "two distinct variants")
-check(res$copies$near_extra_columns_median == 1, "the near copy adds one column")
+check(res$copies$copies_in_master_study == 1, "the older build sits in the master's own study")
+check(res$copies$studies_holding_a_copy == 3, "copies in three other studies")
+check(res$copies$distinct_variants == 4, "four distinct variants")
+check(res$copies$copy_extra_columns_median == 1, "copies add a median of one column")
+check(res$copies$copy_missing_columns_median == 1, "copies lack a median of one master column")
+check(identical(unlist(res$copies$copies_by_containment), c(`0.8-0.9` = 1L, `0.9-0.99` = 1L, `0.99-1` = 1L)),
+      "containment is reported in bands")
 
 # Regression (#135 review): multi-line, %* and apostrophe comments, quoted
 # literals and an uppercase DBO. Only vw_base, vw_valve and VW_UPPER are real.
@@ -103,7 +116,8 @@ check(is.null(res$warehouse), "no warehouse part without a connection")
 text <- paste(readLines(out), collapse = "\n")
 check(!grepl("vw_|SYN1|alpha|beta|creds", text), "no names, values or paths without --emit-names")
 check(res[["_provenance"]]$root == "(non-default root)", "the root is not recorded")
-check(sum(grepl("beta", readLines(tsv))) == 1, "the internal TSV locates the near copy")
+check(sum(grepl("beta", readLines(tsv))) == 1, "the internal TSV locates the renamed copy")
+check(!any(grepl("narrow", readLines(tsv))), "a 70% file is not listed")
 
 # --file-list gives the same copies result as the walk. The list carries a
 # malformed lines (no tab, a non-numeric size, an empty path) and a path
@@ -219,10 +233,10 @@ check(any(grepl("got: malformed", bad)), "a second --join-check is validated")
 check(!file.exists(file.path(root, "bad.json")), "a malformed spec writes no output")
 
 # Sampled fingerprint (--sample-mb): a file larger than the budget is hashed
-# on evenly spaced blocks, not read whole. Add a near copy the SAME size as the
+# on evenly spaced blocks, not read whole. Add a copy the SAME size as the
 # master with different values: it must not pass as identical, and the true
-# copy must still match. The fixture files are 16 KB, so a 4 KB budget samples.
-eps <- frame(cols10); eps[] <- lapply(eps, function(x) x + 100)
+# copy must still match. The master is far over 4 KB, so a 4 KB budget samples.
+eps <- frame(cols10, n_master); eps[] <- lapply(eps, function(x) x + 100)
 put("cardiac/epsilon", "built_old.sas7bdat", eps)
 check(file.size(file.path(root, "cardiac/epsilon", folder, "built_old.sas7bdat")) ==
         file.size(file.path(mdir, "built.sas7bdat")), "the fixture collides on size")
@@ -234,8 +248,9 @@ slog <- system2(file.path(R.home("bin"), "Rscript"),
 if (!file.exists(sampled)) stop("sampled scan wrote no output:\n", paste(slog, collapse = "\n"))
 res_s <- jsonlite::fromJSON(sampled)
 check(res_s$copies$identical == 1, "sampling still finds the one true copy")
-check(res_s$copies$near == 2, "the same-size rebuild is near, not identical")
-check(res_s$copies$distinct_variants == 3, "three distinct variants under sampling")
+check(res_s$copies$copies == 4 && res_s$copies$full_size == 1,
+      "the same-size rebuild is a full-size copy, not identical")
+check(res_s$copies$distinct_variants == 5, "five distinct variants under sampling")
 check(grepl("sampled", res_s[["_provenance"]]$fingerprint), "provenance says the hash is sampled")
 check(any(grepl("^header 1/", slog)) && any(grepl("^fingerprint 1/", slog)),
       "progress is printed per candidate")
