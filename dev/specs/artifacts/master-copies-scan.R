@@ -151,28 +151,28 @@ if (!file.exists(canon)) {
 # pages; on the share's large masters that meant the whole file (2026-12-11:
 # 36 GB for one header, under 2 MB/s). PROC CONTENTS read the same file's
 # names in 0.02 s. SAS runs on its own host and R on others, so --headers sas
-# is a handoff through --sas-dir: this run writes headers.sas and the path
-# list and stops; SAS runs it; the next run reads names.csv. headers.done,
-# written by the program's last step, marks a finished SAS run. The folder
+# is a handoff through --sas-dir: this run writes headers.sas and stops; SAS runs it; the next run reads names.csv. headers.done,
+# written by the program's last step, marks a finished SAS run; a program that
+# differs from the one this run would write is replaced and its answers dropped. The folder
 # names paths: keep it under /studies/general/_development, like --paths-out.
 sas_headers <- function(paths) {
   f <- function(x) file.path(sas_dir, x)
   q <- function(x) paste0("'", gsub("'", "''", x, fixed = TRUE), "'")
-  listed <- if (file.exists(f("headers.paths"))) readLines(f("headers.paths"), warn = FALSE)
-  if (!identical(listed, paths)) {
+  # nosyntaxcheck: after one error batch SAS would only syntax-check the rest.
+  # work._h is deleted before each file, so a file SAS cannot open never
+  # inherits the previous file's names.
+  prog <- c("options nosyntaxcheck nonotes nosource;",
+            unlist(lapply(seq_along(paths), function(i) c(
+              "proc datasets lib=work nolist nowarn; delete _h; quit;",
+              sprintf("proc contents data=%s out=work._h(keep=name) noprint; run;", q(paths[[i]])),
+              sprintf("data _null_; set work._h; file %s mod; put \"%d,\" name; run;",
+                      q(f("names.csv")), i)))),
+            sprintf("data _null_; file %s; put \"done\"; run;", q(f("headers.done"))))
+  on_disk <- if (file.exists(f("headers.sas"))) readLines(f("headers.sas"), warn = FALSE)
+  # Any change (candidates, folder, this script) makes the old answers stale.
+  if (!identical(on_disk, prog)) {
     unlink(f(c("names.csv", "headers.done")))
-    # nosyntaxcheck: after one error batch SAS would only syntax-check the
-    # rest. work._h is deleted before each file, so a file SAS cannot open
-    # never inherits the previous file's names.
-    writeLines(c("options nosyntaxcheck nonotes nosource;",
-                 unlist(lapply(seq_along(paths), function(i) c(
-                   "proc datasets lib=work nolist nowarn; delete _h; quit;",
-                   sprintf("proc contents data=%s out=work._h(keep=name) noprint; run;", q(paths[[i]])),
-                   sprintf("data _null_; set work._h; file %s mod; put \"%d,\" name; run;",
-                           q(f("names.csv")), i)))),
-                 sprintf("data _null_; file %s; put \"done\"; run;", q(f("headers.done")))),
-               f("headers.sas"))
-    writeLines(paths, f("headers.paths"))
+    writeLines(prog, f("headers.sas"))
     cat(sprintf(paste0("headers: wrote a SAS program for %d file(s). On the SAS host run\n",
                        "  cd %s && sas headers.sas\n",
                        "then rerun this command.\n"), length(paths), sas_dir))

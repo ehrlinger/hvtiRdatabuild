@@ -191,6 +191,14 @@ slog2 <- scan(stale, "--headers", "sas", "--sas-dir", sdir)
 check(!file.exists(stale) && !file.exists(file.path(sdir, "names.csv")) &&
         !file.exists(file.path(sdir, "headers.done")),
       "a changed candidate list discards the old names and stops")
+# Same candidates, different program (2026-12-11: an older scan wrote
+# relative paths): the program is replaced, not trusted.
+writeLines("old program", file.path(sdir, "headers.sas")); writeLines("done", file.path(sdir, "headers.done"))
+old_prog <- file.path(root, "old-prog.json")
+invisible(scan(old_prog, "--headers", "sas", "--sas-dir", sdir))
+check(!file.exists(old_prog) && !file.exists(file.path(sdir, "headers.done")) &&
+        any(grepl("nosyntaxcheck", readLines(file.path(sdir, "headers.sas")))),
+      "a program that differs from this run's is rewritten and its answers dropped")
 # A SAS run that has not finished (no done marker) is not read.
 run_sas(); unlink(file.path(sdir, "headers.done"))
 partial <- file.path(root, "partial.json")
