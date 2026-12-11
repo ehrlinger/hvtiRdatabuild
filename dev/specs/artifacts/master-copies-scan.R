@@ -33,8 +33,9 @@
 #      follow %include, and counts the %include statements it skipped.
 #   C. WAREHOUSE (only with --dsn or --server and --database). For the objects
 #      part B found (or, if none, the `sources` in master.yml): their column and
-#      row counts from the warehouse catalog and COUNT_BIG(*), the master's
-#      columns found in them against those it derives, and the share of all view
+#      row counts from the warehouse catalog and COUNT_BIG(*), how many of the
+#      master's column NAMES appear in them (name overlap only: a rename or a
+#      reused name defeats it, so it is not lineage), and the share of all view
 #      columns in each database those objects hold. Each --join-check
 #      `base:child:key` counts base keys with no child row, which is what an
 #      inner join drops.
@@ -86,7 +87,15 @@ count_rows <- hasflag("--rows")
 dsn        <- getarg("--dsn")
 server     <- getarg("--server")
 database   <- getarg("--database")
-join_specs <- getarg("--join-check")
+# Every --join-check, each of which may also carry comma-separated specs.
+# Checked here, before the walk, so a malformed spec costs seconds, not an hour.
+join_specs <- unlist(strsplit(args[which(args == "--join-check") + 1L], ",", fixed = TRUE))
+join_specs <- join_specs[!is.na(join_specs) & nzchar(join_specs)]
+for (s in join_specs) {
+  if (length(strsplit(s, ":", fixed = TRUE)[[1]]) != 3L) {
+    stop("--join-check takes base:child:key, got: ", s, call. = FALSE)
+  }
+}
 
 require_hvtiRutilities()
 for (p in c("haven", "hvtiRdatabuild")) {
@@ -185,20 +194,16 @@ cat(sprintf("copies: %d identical, %d near, %d same-name-only, %d unreadable, in
             part_a$studies_holding_a_copy))
 
 # ---- B. source ----------------------------------------------------------------
-lex_sas <- function(txt) {
-  txt <- paste(txt, collapse = "\n")
-  txt <- gsub("/\\*.*?\\*/", " ", txt, perl = TRUE)                 # block comments
-  txt <- gsub("'[^']*'|\"[^\"]*\"", "''", txt, perl = TRUE)          # every string
-  txt <- gsub("(^|;)\\s*\\*[^;]*;", "\\1", txt, perl = TRUE)        # * comment;
-  gsub("\\s+", " ", txt)
-}
+# sas_lex() (scan-common.R) drops every comment form and masks every string.
+# Only its masked text is kept; the string contents are never read here.
+lex_sas <- function(txt) gsub("\\s+", " ", sas_lex(txt)$text)
 part_b <- list(build_program_read = FALSE)
 objects <- data.frame(db = character(), object = character())
 if (file.exists(cfg$build_program)) {
   src <- lex_sas(readLines(cfg$build_program, warn = FALSE))
-  three <- regmatches(src, gregexpr("\\b([A-Za-z_]\\w*)\\.dbo\\.([A-Za-z_]\\w*)\\b",
+  three <- regmatches(src, gregexpr("(?i)\\b([A-Za-z_]\\w*)\\.dbo\\.([A-Za-z_]\\w*)\\b",
                                     src, perl = TRUE))[[1]]
-  two <- regmatches(src, gregexpr("(?<![.\\w])dbo\\.([A-Za-z_]\\w*)\\b", src,
+  two <- regmatches(src, gregexpr("(?i)(?<![.\\w])dbo\\.([A-Za-z_]\\w*)\\b", src,
                                   perl = TRUE))[[1]]
   objects <- unique(rbind(
     data.frame(db = tolower(sub("\\..*", "", three)), object = tolower(sub(".*\\.", "", three))),
@@ -264,29 +269,34 @@ if (!is.null(dsn) || (!is.null(server) && !is.null(database))) {
     per_database = unname(lapply(per_db, function(d) d[names(d) != "cols"])),
     master_columns = length(canon_cols),
     master_rows = canon_rows,
-    master_columns_found_in_sources = sum(canon_cols %in% src_cols),
-    master_columns_derived = sum(!canon_cols %in% src_cols),
-    source_columns_not_in_master = sum(!src_cols %in% canon_cols)
+    # NAME OVERLAP, NOT LINEAGE. A renamed source column (`age AS patient_age`)
+    # counts as a non-match, a derived column that reuses a source name counts as
+    # a match, and sources reached through librefs or %include are not here.
+    master_column_names_in_sources = sum(canon_cols %in% src_cols),
+    master_column_names_not_in_sources = sum(!canon_cols %in% src_cols),
+    source_column_names_not_in_master = sum(!src_cols %in% canon_cols),
+    limitation = paste("Column counts compare names only. They do not say which",
+                       "master columns were copied and which were derived.")
   )
-  if (!is.null(join_specs)) {
-    part_c$join_checks <- unname(lapply(strsplit(join_specs, ",")[[1]], function(s) {
+  if (length(join_specs)) {
+    part_c$join_checks <- unname(lapply(join_specs, function(s) {
       p <- strsplit(s, ":", fixed = TRUE)[[1]]
-      if (length(p) != 3L) stop("--join-check takes base:child:key, got: ", s, call. = FALSE)
-      sql <- paste0(
-        "SELECT COUNT_BIG(DISTINCT b.", qi(p[3]), ") AS base_keys, ",
-        "COUNT_BIG(DISTINCT CASE WHEN NOT EXISTS (SELECT 1 FROM dbo.", qi(p[2]),
-        " c WHERE c.", qi(p[3]), " = b.", qi(p[3]), ") THEN b.", qi(p[3]),
-        " END) AS base_keys_without_child FROM dbo.", qi(p[1]), " b")
-      r <- DBI::dbGetQuery(con, sql)
-      out <- list(base_keys = as.numeric(r$base_keys),
-                  dropped_by_inner_join = as.numeric(r$base_keys_without_child))
+      key <- qi(p[3])
+      # Two queries: SQL Server refuses a subquery inside an aggregate (error 130).
+      base_keys <- DBI::dbGetQuery(con, paste0(
+        "SELECT COUNT_BIG(DISTINCT b.", key, ") AS n FROM dbo.", qi(p[1]), " b"))$n
+      dropped <- DBI::dbGetQuery(con, paste0(
+        "SELECT COUNT_BIG(DISTINCT b.", key, ") AS n FROM dbo.", qi(p[1]), " b ",
+        "WHERE NOT EXISTS (SELECT 1 FROM dbo.", qi(p[2]), " c WHERE c.", key,
+        " = b.", key, ")"))$n
+      out <- list(base_keys = as.numeric(base_keys),
+                  dropped_by_inner_join = as.numeric(dropped))
       if (emit_names) out$spec <- s
       out
     }))
   }
-  cat(sprintf("warehouse: master has %d columns, %d found in its sources, %d derived\n",
-              part_c$master_columns, part_c$master_columns_found_in_sources,
-              part_c$master_columns_derived))
+  cat(sprintf("warehouse: master has %d columns, %d share a name with a source column\n",
+              part_c$master_columns, part_c$master_column_names_in_sources))
 }
 
 # ---- write ----------------------------------------------------------------------

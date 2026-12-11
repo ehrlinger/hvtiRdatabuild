@@ -36,12 +36,18 @@ write_sas7(frame(cols10), file.path(mdir, "built.sas7bdat"))
 
 writeLines(c(
   "/* select z.* from hidden.dbo.vw_commented */",
+  "/* a block comment over two lines:",
+  "   select m.* from hidden.dbo.vw_multiline */",
   "* also dbo.vw_starcomment;",
+  "%* a macro comment naming dbo.vw_pctcomment;",
+  "* don't read dbo.vw_apostrophe;",
+  "%let lit = 'synthetic.dbo.vw_literal';",
   "%include 'creds.sas';",
   "proc sql; connect to odbc (noprompt=\"x.dbo.vw_instring\");",
   "create table base as select * from connection to odbc (",
   "  select a.*, b.v2 from warehouse.dbo.vw_base a",
-  "  inner join dbo.vw_valve b on a.v1 = b.v1 where a.v1 in ('SYN1'));",
+  "  inner join dbo.vw_valve b on a.v1 = b.v1",
+  "  left join WAREHOUSE.DBO.VW_UPPER u on a.v1 = u.v1 where a.v1 in ('SYN1'));",
   "quit;"
 ), file.path(mdir, "bd.data.sas"))
 
@@ -77,8 +83,20 @@ check(res$copies$studies_holding_a_copy == 2, "copies in two studies")
 check(res$copies$distinct_variants == 2, "two distinct variants")
 check(res$copies$near_extra_columns_median == 1, "the near copy adds one column")
 
-check(res$source$warehouse_objects_named == 2, "two objects named outside comments and strings")
-check(res$source$alias_star == 1, "one alias.* select")
+# Regression (#135 review): multi-line, %* and apostrophe comments, quoted
+# literals and an uppercase DBO. Only vw_base, vw_valve and VW_UPPER are real.
+check(res$source$warehouse_objects_named == 3,
+      "three objects named outside comments and strings, uppercase DBO included")
+check(res$source$alias_star == 1, "one alias.* select, none from comments")
+# The count alone can coincide (the pre-fix lexer also reached 3, by mixing
+# found and missed names), so compare the names themselves.
+named <- file.path(root, "named.json")
+invisible(system2(file.path(R.home("bin"), "Rscript"),
+                  c(scan_script, "--config", cfg, "--root", root, "--out", named,
+                    "--min-size-ratio", "0", "--emit-names"), stdout = TRUE, stderr = TRUE))
+check(setequal(jsonlite::fromJSON(named)$source$objects$object,
+               c("vw_base", "vw_valve", "vw_upper")),
+      "exactly the three real objects, none from comments or strings")
 check(res$source$include_statements_not_followed == 1, "the %include is counted, not followed")
 check(is.null(res$warehouse), "no warehouse part without a connection")
 
@@ -86,6 +104,16 @@ text <- paste(readLines(out), collapse = "\n")
 check(!grepl("vw_|SYN1|alpha|beta|creds", text), "no names, values or paths without --emit-names")
 check(res[["_provenance"]]$root == "(non-default root)", "the root is not recorded")
 check(sum(grepl("beta", readLines(tsv))) == 1, "the internal TSV locates the near copy")
+
+# Every --join-check is read: a malformed SECOND spec must stop the scan
+# before the walk (#135 review: getarg() kept only the first).
+bad <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),
+                                c(scan_script, "--config", cfg, "--root", root,
+                                  "--out", file.path(root, "bad.json"),
+                                  "--join-check", "b:c:k", "--join-check", "malformed"),
+                                stdout = TRUE, stderr = TRUE))
+check(any(grepl("got: malformed", bad)), "a second --join-check is validated")
+check(!file.exists(file.path(root, "bad.json")), "a malformed spec writes no output")
 
 unlink(root, recursive = TRUE)
 cat("PASS: master-copies-scan (parts A and B)\n")
