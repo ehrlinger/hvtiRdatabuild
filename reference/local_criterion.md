@@ -72,7 +72,7 @@ local_criterion("covid_14d", "COVID-19 within 14 days", role = "exclude", path =
 #> [1] "exclude"
 #> 
 #> $path
-#> [1] "/tmp/RtmpT2W0eL/file1e913f9affba.csv"
+#> [1] "/tmp/Rtmp6C11pM/file1db82ba89e8b.csv"
 #> 
 #> $sha256
 #> [1] "b93be0af3b15ac48e7e3cdcd31e91c3f6a1e91d64d1d830f0e0136081fd8e887"
@@ -80,7 +80,7 @@ local_criterion("covid_14d", "COVID-19 within 14 days", role = "exclude", path =
 #> $decide
 #> function (units, path) 
 #> rep(FALSE, nrow(units))
-#> <environment: 0x5b5e3db1f2c0>
+#> <environment: 0x5d459f1e5410>
 #> 
 #> $undetermined
 #> [1] "review"
