@@ -144,9 +144,13 @@ if (is.null(file_list)) {
   if (!file.exists(file_list)) stop("--file-list not found: ", file_list, call. = FALSE)
   ln <- readLines(file_list, warn = FALSE)
   tab <- regexpr("\t", ln, fixed = TRUE)
-  ok <- tab > 1L
+  # A row is valid only with a whole, nonnegative byte count and a nonempty
+  # path. Anything else is malformed, counted, and dropped: an NA size would
+  # otherwise pass as scanned and fall silently out of the size filter.
+  sz_txt <- ifelse(tab > 0L, substr(ln, 1L, tab - 1L), "")
+  ok <- tab > 1L & grepl("^[0-9]+$", sz_txt) & nchar(ln) > tab
   files <- substring(ln[ok], tab[ok] + 1L)
-  sizes <- suppressWarnings(as.numeric(substr(ln[ok], 1L, tab[ok] - 1L)))
+  sizes <- as.numeric(sz_txt[ok])
   keep <- startsWith(files, paste0(root, "/")) & grepl("\\.sas7bdat$", files, ignore.case = TRUE)
   cat(sprintf("file list: %d lines, %d malformed, %d outside --root or not .sas7bdat\n",
               length(ln), sum(!ok), sum(!keep)))

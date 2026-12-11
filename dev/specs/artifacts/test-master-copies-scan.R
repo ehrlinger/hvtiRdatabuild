@@ -106,10 +106,12 @@ check(res[["_provenance"]]$root == "(non-default root)", "the root is not record
 check(sum(grepl("beta", readLines(tsv))) == 1, "the internal TSV locates the near copy")
 
 # --file-list gives the same copies result as the walk. The list carries a
-# malformed line and a path outside --root, both of which must be ignored.
+# malformed lines (no tab, a non-numeric size, an empty path) and a path
+# outside --root, all of which must be ignored and reported.
 f <- list.files(root, pattern = "\\.sas7bdat$", recursive = TRUE, full.names = TRUE)
 listed <- file.path(root, "list.tsv")
 writeLines(c(paste0(file.size(f), "\t", f), "no tab here",
+             paste0("unknown\t", file.path(root, "renamed.sas7bdat")), "12\t",
              paste0("100\t/elsewhere/other/built.sas7bdat")), listed)
 via_list <- file.path(root, "via-list.json")
 log <- system2(file.path(R.home("bin"), "Rscript"),
@@ -118,7 +120,7 @@ log <- system2(file.path(R.home("bin"), "Rscript"),
                stdout = TRUE, stderr = TRUE)
 res_list <- jsonlite::fromJSON(via_list)
 check(identical(res_list$copies, res$copies), "--file-list reproduces the walk's copies result")
-check(any(grepl("1 malformed, 1 outside", log)), "the list's rejects are reported")
+check(any(grepl("3 malformed, 1 outside", log)), "the list's rejects are reported")
 check(isTRUE(res_list[["_provenance"]]$file_list), "provenance records the list")
 
 # Every --join-check is read: a malformed SECOND spec must stop the scan
