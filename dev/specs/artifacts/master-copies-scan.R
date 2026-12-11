@@ -93,7 +93,13 @@ paths_out  <- getarg("--paths-out")
 file_list  <- getarg("--file-list")
 size_ratio <- as.numeric(getarg("--min-size-ratio", "0.5"))
 near_cut   <- as.numeric(getarg("--near", "0.9"))
-sample_mb  <- as.numeric(getarg("--sample-mb", "64"))
+sample_mb  <- suppressWarnings(as.numeric(getarg("--sample-mb", "64")))
+# A budget under 16 bytes gives empty blocks: every sample would hash alike and
+# every collision would pass as identical. Refuse it before the walk.
+if (length(sample_mb) != 1L || !is.finite(sample_mb) || sample_mb * 2^20 < 16) {
+  stop("--sample-mb must be a number giving at least 16 bytes (16 blocks of one byte)",
+       call. = FALSE)
+}
 emit_names <- hasflag("--emit-names")
 count_rows <- hasflag("--rows")
 dsn        <- getarg("--dsn")
@@ -203,13 +209,16 @@ copies <- copies[copies$class != "other", , drop = FALSE]
 budget <- sample_mb * 2^20
 fingerprint <- function(f, sz, i, k) {
   cat(sprintf("fingerprint %d/%d (%.1f GB)\n", i, k, sz / 2^30)); flush(stdout())
-  if (sz <= budget) return(unname(tools::md5sum(f)))
+  # The size is part of every key: files of different sizes are never the
+  # same file, however alike their sampled blocks (padding, say).
+  if (sz <= budget) return(paste0("whole:", sz, ":", unname(tools::md5sum(f))))
   bs <- floor(budget / 16)
   con <- file(f, "rb"); on.exit(close(con))
   raw <- unlist(lapply(round(seq(0, sz - bs, length.out = 16)), function(o) {
     seek(con, o); readBin(con, "raw", bs)
   }))
-  paste0("sampled:", unname(tools::md5sum(bytes = raw)))
+  # digest, not tools::md5sum(bytes =), which needs R >= 4.5 (DESCRIPTION: 4.4).
+  paste0("sampled:", sz, ":", digest::digest(raw, algo = "md5", serialize = FALSE))
 }
 near_rows <- which(copies$class == "near")
 near_size <- file.size(copies$path[near_rows])
@@ -221,7 +230,7 @@ copies$md5[to_hash] <- vapply(seq_along(to_hash), function(j)
   fingerprint(copies$path[to_hash[j]], near_size[collide][j], j, k), "")
 canon_fp <- if (any(collide & near_size == canon_size)) fingerprint(canon, canon_size, k, k) else
   paste0("size:", canon_size)
-copies$class[near_rows][copies$md5[near_rows] == canon_fp] <- "identical"
+copies$class[near_rows][copies$md5[near_rows] == canon_fp & near_size == canon_size] <- "identical"
 copies$study <- study_of_factory(root, taxonomy_folders())(copies$path)
 copies$year <- format(file.mtime(copies$path), "%Y")
 
