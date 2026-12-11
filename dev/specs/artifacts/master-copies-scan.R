@@ -14,6 +14,14 @@
 #
 #   Rscript master-copies-scan.R --config master.yml --root /studies
 #   Rscript master-copies-scan.R --config master.yml --root /studies \
+#     --file-list sas7bdat.list.tsv
+#
+# --file-list reads `size<TAB>path` lines, as written by
+#   find /studies -type f -iname '*.sas7bdat' -printf '%s\t%p\n'
+# in place of walking --root. Paths outside --root are ignored. A list cut short
+# (find still running, or stopped) undercounts without a word: wait for the
+# find to finish before using it.
+#   Rscript master-copies-scan.R --config master.yml --root /studies \
 #     --dsn HVI_DW --join-check base_view:child_view:key_column
 #
 # WHAT IT MEASURES, in three parts:
@@ -80,6 +88,7 @@ if (is.null(config_path)) stop("--config <master.yml> is required.", call. = FAL
 root_arg   <- getarg("--root", "/studies")
 outfile    <- getarg("--out", "master-copies.json")
 paths_out  <- getarg("--paths-out")
+file_list  <- getarg("--file-list")
 size_ratio <- as.numeric(getarg("--min-size-ratio", "0.5"))
 near_cut   <- as.numeric(getarg("--near", "0.9"))
 emit_names <- hasflag("--emit-names")
@@ -123,12 +132,30 @@ canon_rows <- if (count_rows) nrow(haven::read_sas(canon, col_select = 1)) else 
 # ---- A. copies ----------------------------------------------------------------
 root <- normalise_root(root_arg)
 cat("root:", root_arg, "\n")
-files <- list.files(root, pattern = "\\.sas7bdat$", recursive = TRUE,
-                    full.names = TRUE, ignore.case = TRUE)
+if (is.null(file_list)) {
+  files <- list.files(root, pattern = "\\.sas7bdat$", recursive = TRUE,
+                      full.names = TRUE, ignore.case = TRUE)
+  sizes <- file.size(files)
+} else {
+  # One `find -printf '%s\t%p\n'` listing serves every config. R's recursive
+  # list.files() stats every entry: on 2026-12-11 it had not finished /studies after 85 minutes,
+  # where grep -r walked the same tree in about an hour. Each config repeated it.
+  # The sizes come from the list, so no file outside the candidates is touched.
+  if (!file.exists(file_list)) stop("--file-list not found: ", file_list, call. = FALSE)
+  ln <- readLines(file_list, warn = FALSE)
+  tab <- regexpr("\t", ln, fixed = TRUE)
+  ok <- tab > 1L
+  files <- substring(ln[ok], tab[ok] + 1L)
+  sizes <- suppressWarnings(as.numeric(substr(ln[ok], 1L, tab[ok] - 1L)))
+  keep <- startsWith(files, paste0(root, "/")) & grepl("\\.sas7bdat$", files, ignore.case = TRUE)
+  cat(sprintf("file list: %d lines, %d malformed, %d outside --root or not .sas7bdat\n",
+              length(ln), sum(!ok), sum(!keep)))
+  files <- files[keep]
+  sizes <- sizes[keep]
+}
 # FAIL LOUD: an empty listing is a dropped mount far more often than a finding.
 if (!length(files)) stop("No .sas7bdat files under --root. Is the share mounted?",
                          call. = FALSE)
-sizes <- file.size(files)
 is_cand <- (!is.na(sizes) & sizes >= size_ratio * canon_size) |
   tolower(basename(files)) == tolower(basename(canon))
 cand <- files[is_cand]
@@ -307,6 +334,7 @@ out <- list(
     scanned_at = format(Sys.time(), "%Y-%m-%d %H:%M"),
     hvtiRutilities = as.character(utils::packageVersion("hvtiRutilities")),
     hvtiRdatabuild = as.character(utils::packageVersion("hvtiRdatabuild")),
+    file_list = !is.null(file_list),
     min_size_ratio = size_ratio, near = near_cut, emit_names = emit_names
   ),
   copies = part_a, source = part_b, warehouse = part_c

@@ -105,6 +105,22 @@ check(!grepl("vw_|SYN1|alpha|beta|creds", text), "no names, values or paths with
 check(res[["_provenance"]]$root == "(non-default root)", "the root is not recorded")
 check(sum(grepl("beta", readLines(tsv))) == 1, "the internal TSV locates the near copy")
 
+# --file-list gives the same copies result as the walk. The list carries a
+# malformed line and a path outside --root, both of which must be ignored.
+f <- list.files(root, pattern = "\\.sas7bdat$", recursive = TRUE, full.names = TRUE)
+listed <- file.path(root, "list.tsv")
+writeLines(c(paste0(file.size(f), "\t", f), "no tab here",
+             paste0("100\t/elsewhere/other/built.sas7bdat")), listed)
+via_list <- file.path(root, "via-list.json")
+log <- system2(file.path(R.home("bin"), "Rscript"),
+               c(scan_script, "--config", cfg, "--root", root, "--out", via_list,
+                 "--min-size-ratio", "0", "--file-list", listed),
+               stdout = TRUE, stderr = TRUE)
+res_list <- jsonlite::fromJSON(via_list)
+check(identical(res_list$copies, res$copies), "--file-list reproduces the walk's copies result")
+check(any(grepl("1 malformed, 1 outside", log)), "the list's rejects are reported")
+check(isTRUE(res_list[["_provenance"]]$file_list), "provenance records the list")
+
 # Every --join-check is read: a malformed SECOND spec must stop the scan
 # before the walk (#135 review: getarg() kept only the first).
 bad <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),
