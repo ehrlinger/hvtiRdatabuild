@@ -133,5 +133,73 @@ bad <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),
 check(any(grepl("got: malformed", bad)), "a second --join-check is validated")
 check(!file.exists(file.path(root, "bad.json")), "a malformed spec writes no output")
 
+# Sampled fingerprint (--sample-mb): a file larger than the budget is hashed
+# on evenly spaced blocks, not read whole. Add a near copy the SAME size as the
+# master with different values: it must not pass as identical, and the true
+# copy must still match. The fixture files are 16 KB, so a 4 KB budget samples.
+eps <- frame(cols10); eps[] <- lapply(eps, function(x) x + 100)
+put("cardiac/epsilon", "built_old.sas7bdat", eps)
+check(file.size(file.path(root, "cardiac/epsilon", folder, "built_old.sas7bdat")) ==
+        file.size(file.path(mdir, "built.sas7bdat")), "the fixture collides on size")
+sampled <- file.path(root, "sampled.json")
+slog <- system2(file.path(R.home("bin"), "Rscript"),
+                c(scan_script, "--config", cfg, "--root", root, "--out", sampled,
+                  "--min-size-ratio", "0", "--sample-mb", "0.004"),
+                stdout = TRUE, stderr = TRUE)
+if (!file.exists(sampled)) stop("sampled scan wrote no output:\n", paste(slog, collapse = "\n"))
+res_s <- jsonlite::fromJSON(sampled)
+check(res_s$copies$identical == 1, "sampling still finds the one true copy")
+check(res_s$copies$near == 2, "the same-size rebuild is near, not identical")
+check(res_s$copies$distinct_variants == 3, "three distinct variants under sampling")
+check(grepl("sampled", res_s[["_provenance"]]$fingerprint), "provenance says the hash is sampled")
+check(any(grepl("^header 1/", slog)) && any(grepl("^fingerprint 1/", slog)),
+      "progress is printed per candidate")
+check(!any(grepl(root, grep("^(header|fingerprint) ", slog, value = TRUE), fixed = TRUE)),
+      "progress lines carry no paths")
+
+# Regression (#137 review): the sampled key must carry the size. A master
+# padded to 1 MiB, its exact copy, and two copies padded to 2 MiB form two
+# size groups whose sampled blocks are nearly all padding. Without the size in
+# the key the 2 MiB pair matched the master: 3 identical, 1 variant.
+root2 <- file.path(tempdir(), paste0("copies-pad-", Sys.getpid()))
+pad_to <- function(from, to, bytes) {
+  dir.create(dirname(to), recursive = TRUE, showWarnings = FALSE)
+  invisible(file.copy(from, to))
+  con <- file(to, "ab"); writeBin(raw(bytes - file.size(to)), con); close(con)
+}
+m2 <- file.path(root2, "general", "master", "built.sas7bdat")
+pad_to(file.path(mdir, "built.sas7bdat"), m2, 2^20)
+invisible(file.copy(m2, file.path(dirname(m2), "keep")))
+for (st in c("cardiac/one", "cardiac/two", "cardiac/three")) {
+  dir.create(file.path(root2, st, folder), recursive = TRUE, showWarnings = FALSE)
+}
+invisible(file.copy(m2, file.path(root2, "cardiac/one", folder, "built.sas7bdat")))
+pad_to(file.path(mdir, "built.sas7bdat"), file.path(root2, "cardiac/two", folder, "big.sas7bdat"), 2^21)
+pad_to(file.path(mdir, "built.sas7bdat"), file.path(root2, "cardiac/three", folder, "big.sas7bdat"), 2^21)
+unlink(file.path(dirname(m2), "keep"))
+writeLines(c("name: pad_fixture", "key: [v1]", paste0("snapshots: ", dirname(m2)),
+             "current: built.sas7bdat", paste0("build_program: ", mdir, "/bd.data.sas")), cfg2 <- file.path(root2, "master.yml"))
+padded <- file.path(root2, "padded.json")
+plog <- system2(file.path(R.home("bin"), "Rscript"),
+                c(scan_script, "--config", cfg2, "--root", root2, "--out", padded,
+                  "--min-size-ratio", "0", "--sample-mb", "0.004"),
+                stdout = TRUE, stderr = TRUE)
+if (!file.exists(padded)) stop("padded scan wrote no output:\n", paste(plog, collapse = "\n"))
+res_p <- jsonlite::fromJSON(padded)
+check(res_p$copies$identical == 1, "a sampled match in another size group is not identical")
+check(res_p$copies$distinct_variants == 2, "two size groups are two variants")
+
+# Regression (#137 review): a budget that gives empty blocks hashes nothing
+# and calls every collision identical. It must stop before any output.
+for (b in c("0", "-1", "0.00001", "abc")) {
+  bo <- file.path(root2, paste0("bad-budget-", b, ".json"))
+  blog <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),
+                                   c(scan_script, "--config", cfg2, "--root", root2, "--out", bo,
+                                     "--sample-mb", b), stdout = TRUE, stderr = TRUE))
+  check(!file.exists(bo) && any(grepl("--sample-mb", blog)),
+        paste("--sample-mb", b, "is rejected before any output"))
+}
+unlink(root2, recursive = TRUE)
+
 unlink(root, recursive = TRUE)
 cat("PASS: master-copies-scan (parts A and B)\n")

@@ -29,7 +29,9 @@
 #   A. COPIES (always). Every .sas7bdat under --root that has the master's file
 #      name, or is at least --min-size-ratio of its size, has its header read.
 #      Each is classed as `identical` (same size and MD5 as the master's current
-#      build; hashed only when sizes match), `near` (column-set Jaccard >= --near),
+#      build; hashed only when sizes match, and then on a --sample-mb sample
+#      of 16 evenly spaced blocks, default 64 MB, so "identical" is identical
+#      on that sample), `near` (column-set Jaccard >= --near),
 #      `name_only` (same file name,
 #      columns differ more than that) or `unreadable`. Near copies are grouped
 #      by MD5 to count distinct variants, and attributed to studies with the
@@ -91,6 +93,13 @@ paths_out  <- getarg("--paths-out")
 file_list  <- getarg("--file-list")
 size_ratio <- as.numeric(getarg("--min-size-ratio", "0.5"))
 near_cut   <- as.numeric(getarg("--near", "0.9"))
+sample_mb  <- suppressWarnings(as.numeric(getarg("--sample-mb", "64")))
+# A budget under 16 bytes gives empty blocks: every sample would hash alike and
+# every collision would pass as identical. Refuse it before the walk.
+if (length(sample_mb) != 1L || !is.finite(sample_mb) || sample_mb * 2^20 < 16) {
+  stop("--sample-mb must be a number giving at least 16 bytes (16 blocks of one byte)",
+       call. = FALSE)
+}
 emit_names <- hasflag("--emit-names")
 count_rows <- hasflag("--rows")
 dsn        <- getarg("--dsn")
@@ -166,7 +175,11 @@ cand <- files[is_cand]
 cand <- cand[normalizePath(cand, mustWork = FALSE) !=
                normalizePath(canon, mustWork = FALSE)]
 
-classify <- function(f) {
+n_cand <- length(cand)
+classify <- function(i) {
+  f <- cand[[i]]
+  # Progress, no path: a share read can stall for hours on one file.
+  cat(sprintf("header %d/%d\n", i, n_cand)); flush(stdout())
   cols <- header_cols(f)
   if (is.null(cols)) {
     return(data.frame(path = f, class = "unreadable", jaccard = NA_real_,
@@ -180,7 +193,7 @@ classify <- function(f) {
              extra = length(setdiff(cols, canon_cols)),
              missing = length(setdiff(canon_cols, cols)), md5 = md5)
 }
-copies <- do.call(rbind, c(lapply(cand, classify),
+copies <- do.call(rbind, c(lapply(seq_along(cand), classify),
                            list(data.frame(path = character(), class = character(),
                                            jaccard = numeric(), extra = integer(),
                                            missing = integer(), md5 = character()))))
@@ -188,15 +201,36 @@ copies <- copies[copies$class != "other", , drop = FALSE]
 
 # A master runs to tens of GB, so hash only where it can matter: files of
 # different sizes cannot be identical, and a size held by one file alone
-# already marks a distinct variant.
+# already marks a distinct variant. Where sizes collide, hash a SAMPLE: 16
+# evenly spaced blocks totalling --sample-mb, first and last included. On
+# 2026-12-11 a full MD5 over the share ran at about 2 MB/s, a day per config.
+# Two builds of a master differ in their rows throughout, so a sample sees
+# it; a file at or under the budget is hashed whole.
+budget <- sample_mb * 2^20
+fingerprint <- function(f, sz, i, k) {
+  cat(sprintf("fingerprint %d/%d (%.1f GB)\n", i, k, sz / 2^30)); flush(stdout())
+  # The size is part of every key: files of different sizes are never the
+  # same file, however alike their sampled blocks (padding, say).
+  if (sz <= budget) return(paste0("whole:", sz, ":", unname(tools::md5sum(f))))
+  bs <- floor(budget / 16)
+  con <- file(f, "rb"); on.exit(close(con))
+  raw <- unlist(lapply(round(seq(0, sz - bs, length.out = 16)), function(o) {
+    seek(con, o); readBin(con, "raw", bs)
+  }))
+  # digest, not tools::md5sum(bytes =), which needs R >= 4.5 (DESCRIPTION: 4.4).
+  paste0("sampled:", sz, ":", digest::digest(raw, algo = "md5", serialize = FALSE))
+}
 near_rows <- which(copies$class == "near")
 near_size <- file.size(copies$path[near_rows])
 collide <- near_size %in% c(canon_size, near_size[duplicated(near_size)])
 copies$md5[near_rows] <- paste0("size:", near_size)
-copies$md5[near_rows[collide]] <- unname(tools::md5sum(copies$path[near_rows[collide]]))
-canon_fp <- if (any(collide & near_size == canon_size)) unname(tools::md5sum(canon)) else
+to_hash <- near_rows[collide]
+k <- length(to_hash) + any(collide & near_size == canon_size)
+copies$md5[to_hash] <- vapply(seq_along(to_hash), function(j)
+  fingerprint(copies$path[to_hash[j]], near_size[collide][j], j, k), "")
+canon_fp <- if (any(collide & near_size == canon_size)) fingerprint(canon, canon_size, k, k) else
   paste0("size:", canon_size)
-copies$class[near_rows][copies$md5[near_rows] == canon_fp] <- "identical"
+copies$class[near_rows][copies$md5[near_rows] == canon_fp & near_size == canon_size] <- "identical"
 copies$study <- study_of_factory(root, taxonomy_folders())(copies$path)
 copies$year <- format(file.mtime(copies$path), "%Y")
 
@@ -339,7 +373,10 @@ out <- list(
     hvtiRutilities = as.character(utils::packageVersion("hvtiRutilities")),
     hvtiRdatabuild = as.character(utils::packageVersion("hvtiRdatabuild")),
     file_list = !is.null(file_list),
-    min_size_ratio = size_ratio, near = near_cut, emit_names = emit_names
+    min_size_ratio = size_ratio, near = near_cut, emit_names = emit_names,
+    fingerprint = sprintf(paste("size; where sizes collide, md5 of a %g MB sample",
+                                "(16 evenly spaced blocks), or of the whole file if smaller:",
+                                "identical means identical on the sample, sampled"), sample_mb)
   ),
   copies = part_a, source = part_b, warehouse = part_c
 )
