@@ -14,7 +14,8 @@
 #
 #   Rscript master-copies-scan.R --config master.yml --root /studies
 #   Rscript master-copies-scan.R --config master.yml --root /studies \
-#     --file-list sas7bdat.list.tsv --headers sas --sas-dir sas-headers
+#     --file-list sas7bdat.list.tsv --headers sas \
+#     --sas-dir /studies/general/_development/sas-headers-<master>
 #
 # --headers sas --sas-dir D reads column names with PROC CONTENTS. Use it on
 # the share: haven reads a whole compressed dataset to find its names. SAS runs
@@ -69,6 +70,10 @@
 #     reaches a pattern.
 #   - The JSON output holds counts. Object and column NAMES appear in it only
 #     under --emit-names, and paths never.
+#   - --sas-dir holds the SAS program, the list of every candidate's path,
+#     links to each, the column names of every candidate (unrelated datasets
+#     included) and the SAS log. Like --paths-out: under
+#     /studies/general/_development, never in a repository.
 #   - --paths-out writes an internal TSV of the copies' paths and studies, so
 #     they can be found and retired. It names study folders: write it under
 #     /studies/general/_development, never into a repository.
@@ -111,11 +116,18 @@ sas_dir    <- getarg("--sas-dir")
 if (headers == "sas" && is.null(sas_dir)) {
   stop("--headers sas needs --sas-dir <a folder SAS can reach, under /studies>.", call. = FALSE)
 }
+# Absolute, but symlinks NOT resolved: SAS runs the program from inside
+# --sas-dir on another host, so a relative path would point somewhere else,
+# and a resolved one (an automount target, say) may not exist there.
+# getwd() is the physical directory; the shell's PWD keeps the path as typed.
+logical_wd <- local({
+  pwd <- Sys.getenv("PWD")
+  if (nzchar(pwd) && identical(normalizePath(pwd, mustWork = FALSE), normalizePath(getwd()))) pwd else getwd()
+})
+abs_path <- function(x) ifelse(startsWith(x, "/"), x, file.path(logical_wd, x))
 if (!is.null(sas_dir)) {
-  # Absolute: SAS runs the program from inside this folder, on another host,
-  # so a relative path in it would point somewhere else.
+  sas_dir <- abs_path(sas_dir)
   dir.create(sas_dir, recursive = TRUE, showWarnings = FALSE)
-  sas_dir <- normalizePath(sas_dir)
 }
 emit_names <- hasflag("--emit-names")
 count_rows <- hasflag("--rows")
@@ -158,20 +170,46 @@ if (!file.exists(canon)) {
 sas_headers <- function(paths) {
   f <- function(x) file.path(sas_dir, x)
   q <- function(x) paste0("'", gsub("'", "''", x, fixed = TRUE), "'")
+  paths <- abs_path(paths)
+  # One master per folder: a loop over configs sharing a --sas-dir would
+  # otherwise keep replacing each other's program and never settle.
+  if (file.exists(f("headers.paths"))) {
+    owner <- readLines(f("headers.paths"), n = 1L, warn = FALSE)
+    if (length(owner) && owner != paths[[1]]) {
+      stop("--sas-dir ", sas_dir, " holds headers for another master. ",
+           "Give each config its own --sas-dir.", call. = FALSE)
+    }
+  }
+  # SAS takes the member name from the file name, and refuses hyphens,
+  # spaces, extra dots, a leading digit or more than 32 characters (about 360
+  # of 50,797 files on the share in 2026-12). So SAS reads each file through
+  # a link with a plain name, links/fNNNNNN.sas7bdat, which also keeps paths
+  # out of the program text.
+  links <- f(file.path("links", sprintf("f%06d.sas7bdat", seq_along(paths))))
+  # The program resets its own outputs first, so a rerun never appends to an
+  # old names.csv or leaves an old headers.done standing while it works.
   # nosyntaxcheck: after one error batch SAS would only syntax-check the rest.
   # work._h is deleted before each file, so a file SAS cannot open never
-  # inherits the previous file's names.
-  prog <- c("options nosyntaxcheck nonotes nosource;",
+  # inherits the previous file's names. Names are written as UTF-8.
+  prog <- c("options nosyntaxcheck nonotes nosource noquotelenmax;",
+            sprintf("filename _done %s; data _null_; rc = fdelete('_done'); run; filename _done clear;",
+                    q(f("headers.done"))),
+            sprintf("data _null_; file %s encoding='utf-8'; run;", q(f("names.csv"))),
             unlist(lapply(seq_along(paths), function(i) c(
               "proc datasets lib=work nolist nowarn; delete _h; quit;",
-              sprintf("proc contents data=%s out=work._h(keep=name) noprint; run;", q(paths[[i]])),
-              sprintf("data _null_; set work._h; file %s mod; put \"%d,\" name; run;",
+              sprintf("proc contents data=%s out=work._h(keep=name) noprint; run;", q(links[[i]])),
+              sprintf("data _null_; set work._h; file %s mod encoding='utf-8'; put \"%d,\" name; run;",
                       q(f("names.csv")), i)))),
             sprintf("data _null_; file %s; put \"done\"; run;", q(f("headers.done"))))
   on_disk <- if (file.exists(f("headers.sas"))) readLines(f("headers.sas"), warn = FALSE)
+  listed <- if (file.exists(f("headers.paths"))) readLines(f("headers.paths"), warn = FALSE)
   # Any change (candidates, folder, this script) makes the old answers stale.
-  if (!identical(on_disk, prog)) {
-    unlink(f(c("names.csv", "headers.done")))
+  if (!identical(on_disk, prog) || !identical(listed, paths)) {
+    unlink(f(c("names.csv", "headers.done", "links")), recursive = TRUE)
+    dir.create(f("links"))
+    ok <- file.symlink(paths, links)
+    if (!all(ok)) stop("Could not create links in ", f("links"), call. = FALSE)
+    writeLines(paths, f("headers.paths"))
     writeLines(prog, f("headers.sas"))
     cat(sprintf(paste0("headers: wrote a SAS program for %d file(s). On the SAS host run\n",
                        "  cd %s && sas headers.sas\n",
@@ -184,13 +222,20 @@ sas_headers <- function(paths) {
   }
   out <- vector("list", length(paths))
   if (file.exists(f("names.csv"))) {
-    ln <- readLines(f("names.csv"), warn = FALSE)
-    idx <- as.integer(sub(",.*", "", ln))
+    ln <- iconv(readLines(f("names.csv"), warn = FALSE, encoding = "UTF-8"), "UTF-8", "UTF-8", sub = "byte")
+    ln <- ln[nzchar(trimws(ln))]
+    idx <- suppressWarnings(as.integer(sub(",.*", "", ln)))
+    # FAIL LOUD: a cut-off or foreign line would misattribute names.
+    bad <- !grepl("^[0-9]+,", ln) | is.na(idx) | idx < 1L | idx > length(paths)
+    if (any(bad)) {
+      stop(sum(bad), " malformed line(s) in ", f("names.csv"),
+           ". Rerun SAS on this folder.", call. = FALSE)
+    }
     nm <- tolower(trimws(sub("^[^,]*,", "", ln)))
     for (i in unique(idx)) out[[i]] <- nm[idx == i]
   }
-  cat(sprintf("headers via SAS: %d file(s), %d unreadable\n", length(paths),
-              sum(vapply(out, is.null, TRUE))))
+  cat(sprintf("headers via SAS: %d file(s), %d unreadable (see %s)\n", length(paths),
+              sum(vapply(out, is.null, TRUE)), f("headers.log")))
   out
 }
 header_cols <- function(f) {
@@ -202,6 +247,11 @@ if (headers == "haven" && is.null(canon_cols)) {
   stop("The master's current build could not be read.", call. = FALSE)
 }
 canon_size <- file.size(canon)
+# --rows reads the master through haven, which on a compressed master is the
+# whole file: not with --headers sas, where that is the cost being avoided.
+if (count_rows && headers == "sas") {
+  stop("--rows reads the whole master through haven; drop it with --headers sas.", call. = FALSE)
+}
 canon_rows <- if (count_rows) nrow(haven::read_sas(canon, col_select = 1)) else NA
 
 # ---- A. copies ----------------------------------------------------------------
@@ -232,6 +282,16 @@ if (is.null(file_list)) {
   files <- files[keep]
   sizes <- sizes[keep]
 }
+# --sas-dir's own links are not candidates (it may sit under --root).
+# Matched by name, then resolved: only these few paths are resolved, and the
+# walk and --sas-dir may spell the same folder differently (symlinks).
+if (!is.null(sas_dir)) {
+  maybe <- grepl("/links/f[0-9]{6}\\.sas7bdat$", files)
+  keep_out <- maybe
+  keep_out[maybe] <- normalizePath(dirname(files[maybe]), mustWork = FALSE) ==
+    normalizePath(file.path(sas_dir, "links"), mustWork = FALSE)
+  files <- files[!keep_out]; sizes <- sizes[!keep_out]
+}
 # FAIL LOUD: an empty listing is a dropped mount far more often than a finding.
 if (!length(files)) stop("No .sas7bdat files under --root. Is the share mounted?",
                          call. = FALSE)
@@ -246,7 +306,10 @@ cand_cols <- NULL
 if (headers == "sas") {
   hdr <- sas_headers(c(canon, cand))
   canon_cols <- hdr[[1]]
-  if (is.null(canon_cols)) stop("SAS could not read the master's current build.", call. = FALSE)
+  if (is.null(canon_cols)) {
+    stop("SAS could not read the master's current build; see ", file.path(sas_dir, "headers.log"),
+         call. = FALSE)
+  }
   cand_cols <- hdr[-1]
 }
 classify <- function(i) {
