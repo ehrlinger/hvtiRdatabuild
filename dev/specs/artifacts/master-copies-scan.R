@@ -1,0 +1,299 @@
+#!/usr/bin/env Rscript
+# master-copies-scan.R
+#
+# How much of the warehouse a master dataset copies, and how many copies of the
+# master exist.
+#
+# WHY. The warehouse-side design brief for data engineering says CORR caches a
+# large part of the warehouse in SAS master datasets, several times over. Two
+# figures behind that claim were never measured: how much of the warehouse a
+# master reproduces, and how many copies of it sit in study folders (about 11
+# was said in a meeting and never counted). This scan measures both, and
+# answers the open dwpull-census question of whether the template's inner joins
+# drop patients.
+#
+#   Rscript master-copies-scan.R --config master.yml --root /studies
+#   Rscript master-copies-scan.R --config master.yml --root /studies \
+#     --dsn HVI_DW --join-check base_view:child_view:key_column
+#
+# WHAT IT MEASURES, in three parts:
+#
+#   A. COPIES (always). Every .sas7bdat under --root that has the master's file
+#      name, or is at least --min-size-ratio of its size, has its header read.
+#      Each is classed as `identical` (same size and MD5 as the master's current
+#      build), `near` (column-set Jaccard >= --near), `name_only` (same file name,
+#      columns differ more than that) or `unreadable`. Near copies are grouped
+#      by MD5 to count distinct variants, and attributed to studies with the
+#      shared scan definition of a study.
+#   B. SOURCE (always). The master's build program, from `build_program` in
+#      master.yml, is read for the warehouse objects it names (two- and
+#      three-part `dbo` names) and for how it selects from them: `alias.*` or
+#      `select *` (whole object) against explicit column lists. It does not
+#      follow %include, and counts the %include statements it skipped.
+#   C. WAREHOUSE (only with --dsn or --server and --database). For the objects
+#      part B found (or, if none, the `sources` in master.yml): their column and
+#      row counts from the warehouse catalog and COUNT_BIG(*), the master's
+#      columns found in them against those it derives, and the share of all view
+#      columns in each database those objects hold. Each --join-check
+#      `base:child:key` counts base keys with no child row, which is what an
+#      inner join drops.
+#
+# ⚠️ PART B IS A PATTERN READER, NOT A SQL PARSER. Objects reached through a
+# libref in a DATA step, a macro variable or an %include are not seen. Read
+# its counts as a lower bound.
+#
+# 🔴 PRIVACY CONTRACT.
+#
+#   - Only headers are read (`n_max = 0`), except under --rows, which reads one
+#     column of the current build to count its rows. No value is printed or
+#     written.
+#   - The build program goes through a lexer FIRST that drops comments and
+#     every quoted string, so a literal identifier in a WHERE clause never
+#     reaches a pattern.
+#   - The JSON output holds counts. Object and column NAMES appear in it only
+#     under --emit-names, and paths never.
+#   - --paths-out writes an internal TSV of the copies' paths and studies, so
+#     they can be found and retired. It names study folders: write it under
+#     /studies/general/_development, never into a repository.
+#   - `_provenance.root` is "/studies" when that was the root, and
+#     "(non-default root)" otherwise.
+#
+# THE CONSOLE echoes the --root you passed, and counts.
+
+here <- (function() {
+  f <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
+  if (length(f)) dirname(f[[1]]) else "."
+})()
+source(file.path(here, "scan-common.R"))
+
+args <- commandArgs(trailingOnly = TRUE)
+getarg <- function(flag, default = NULL) {
+  i <- match(flag, args)
+  if (is.na(i) || i == length(args)) default else args[[i + 1L]]
+}
+hasflag <- function(flag) flag %in% args
+
+config_path <- getarg("--config")
+if (is.null(config_path)) stop("--config <master.yml> is required.", call. = FALSE)
+root_arg   <- getarg("--root", "/studies")
+outfile    <- getarg("--out", "master-copies.json")
+paths_out  <- getarg("--paths-out")
+size_ratio <- as.numeric(getarg("--min-size-ratio", "0.5"))
+near_cut   <- as.numeric(getarg("--near", "0.9"))
+emit_names <- hasflag("--emit-names")
+count_rows <- hasflag("--rows")
+dsn        <- getarg("--dsn")
+server     <- getarg("--server")
+database   <- getarg("--database")
+join_specs <- getarg("--join-check")
+
+require_hvtiRutilities()
+for (p in c("haven", "hvtiRdatabuild")) {
+  if (!requireNamespace(p, quietly = TRUE)) {
+    stop(p, " could not be loaded in ", R.version.string, ". libPaths: ",
+         paste(.libPaths(), collapse = ", "), call. = FALSE)
+  }
+}
+
+# ---- the master ---------------------------------------------------------------
+cfg <- hvtiRdatabuild::read_master_config(config_path)
+canon <- file.path(cfg$snapshots, cfg$current)
+if (!file.exists(canon)) {
+  stop("The master's current build is not readable: ", canon,
+       "\n  If it is on a network share, check that it is mounted.", call. = FALSE)
+}
+header_cols <- function(f) {
+  tryCatch(tolower(names(haven::read_sas(f, n_max = 0))), error = function(e) NULL)
+}
+canon_cols <- header_cols(canon)
+if (is.null(canon_cols)) stop("The master's current build could not be read.", call. = FALSE)
+canon_size <- file.size(canon)
+canon_md5  <- unname(tools::md5sum(canon))
+canon_rows <- if (count_rows) nrow(haven::read_sas(canon, col_select = 1)) else NA
+
+# ---- A. copies ----------------------------------------------------------------
+root <- normalise_root(root_arg)
+cat("root:", root_arg, "\n")
+files <- list.files(root, pattern = "\\.sas7bdat$", recursive = TRUE,
+                    full.names = TRUE, ignore.case = TRUE)
+# FAIL LOUD: an empty listing is a dropped mount far more often than a finding.
+if (!length(files)) stop("No .sas7bdat files under --root. Is the share mounted?",
+                         call. = FALSE)
+sizes <- file.size(files)
+is_cand <- (!is.na(sizes) & sizes >= size_ratio * canon_size) |
+  tolower(basename(files)) == tolower(basename(canon))
+cand <- files[is_cand]
+cand <- cand[normalizePath(cand, mustWork = FALSE) !=
+               normalizePath(canon, mustWork = FALSE)]
+
+classify <- function(f) {
+  cols <- header_cols(f)
+  if (is.null(cols)) {
+    return(data.frame(path = f, class = "unreadable", jaccard = NA_real_,
+                      extra = NA_integer_, missing = NA_integer_, md5 = NA_character_))
+  }
+  jac <- length(intersect(cols, canon_cols)) / length(union(cols, canon_cols))
+  same_name <- tolower(basename(f)) == tolower(basename(canon))
+  md5 <- if (jac >= near_cut) unname(tools::md5sum(f)) else NA_character_
+  class <- if (!is.na(md5) && md5 == canon_md5) "identical" else
+    if (jac >= near_cut) "near" else if (same_name) "name_only" else "other"
+  data.frame(path = f, class = class, jaccard = jac,
+             extra = length(setdiff(cols, canon_cols)),
+             missing = length(setdiff(canon_cols, cols)), md5 = md5)
+}
+copies <- do.call(rbind, c(lapply(cand, classify),
+                           list(data.frame(path = character(), class = character(),
+                                           jaccard = numeric(), extra = integer(),
+                                           missing = integer(), md5 = character()))))
+copies <- copies[copies$class != "other", , drop = FALSE]
+copies$study <- study_of_factory(root, taxonomy_folders())(copies$path)
+copies$year <- format(file.mtime(copies$path), "%Y")
+
+kept <- copies$class %in% c("identical", "near")
+tab <- function(x) as.list(table(factor(x, levels = sort(unique(x)))))
+part_a <- list(
+  sas7bdat_scanned = length(files),
+  candidates_read = length(cand),
+  identical = sum(copies$class == "identical"),
+  near = sum(copies$class == "near"),
+  name_only = sum(copies$class == "name_only"),
+  unreadable = sum(copies$class == "unreadable"),
+  distinct_variants = length(unique(copies$md5[kept])),
+  studies_holding_a_copy = length(unique(stats::na.omit(copies$study[kept]))),
+  copies_outside_any_study = sum(is.na(copies$study[kept])),
+  copies_by_year_modified = tab(copies$year[kept]),
+  near_extra_columns_median = if (any(copies$class == "near"))
+    stats::median(copies$extra[copies$class == "near"]) else NA,
+  near_missing_columns_median = if (any(copies$class == "near"))
+    stats::median(copies$missing[copies$class == "near"]) else NA,
+  master_mb = round(canon_size / 2^20, 1),
+  copies_total_mb = round(sum(file.size(copies$path[kept])) / 2^20, 1)
+)
+cat(sprintf("copies: %d identical, %d near, %d same-name-only, %d unreadable, in %d studies\n",
+            part_a$identical, part_a$near, part_a$name_only, part_a$unreadable,
+            part_a$studies_holding_a_copy))
+
+# ---- B. source ----------------------------------------------------------------
+lex_sas <- function(txt) {
+  txt <- paste(txt, collapse = "\n")
+  txt <- gsub("/\\*.*?\\*/", " ", txt, perl = TRUE)                 # block comments
+  txt <- gsub("'[^']*'|\"[^\"]*\"", "''", txt, perl = TRUE)          # every string
+  txt <- gsub("(^|;)\\s*\\*[^;]*;", "\\1", txt, perl = TRUE)        # * comment;
+  gsub("\\s+", " ", txt)
+}
+part_b <- list(build_program_read = FALSE)
+objects <- data.frame(db = character(), object = character())
+if (file.exists(cfg$build_program)) {
+  src <- lex_sas(readLines(cfg$build_program, warn = FALSE))
+  three <- regmatches(src, gregexpr("\\b([A-Za-z_]\\w*)\\.dbo\\.([A-Za-z_]\\w*)\\b",
+                                    src, perl = TRUE))[[1]]
+  two <- regmatches(src, gregexpr("(?<![.\\w])dbo\\.([A-Za-z_]\\w*)\\b", src,
+                                  perl = TRUE))[[1]]
+  objects <- unique(rbind(
+    data.frame(db = tolower(sub("\\..*", "", three)), object = tolower(sub(".*\\.", "", three))),
+    data.frame(db = rep(NA_character_, length(two)), object = tolower(sub(".*\\.", "", two)))
+  ))
+  n_select <- lengths(regmatches(src, gregexpr("\\bselect\\b", src, ignore.case = TRUE)))
+  n_star_select <- lengths(regmatches(src, gregexpr(
+    "\\bselect\\s+(distinct\\s+)?\\*", src, ignore.case = TRUE, perl = TRUE)))
+  n_alias_star <- lengths(regmatches(src, gregexpr("\\b[A-Za-z_]\\w*\\.\\*", src, perl = TRUE)))
+  part_b <- list(
+    build_program_read = TRUE,
+    warehouse_objects_named = nrow(objects),
+    select_statements = n_select,
+    select_star = n_star_select,
+    alias_star = n_alias_star,
+    include_statements_not_followed = lengths(regmatches(
+      src, gregexpr("%include\\b", src, ignore.case = TRUE)))
+  )
+  if (emit_names) part_b$objects <- unname(split(objects, seq_len(nrow(objects))))
+} else {
+  cat("build program not readable; part B skipped\n")
+}
+cat(sprintf("source: %s warehouse objects named, %s whole-object selects\n",
+            part_b$warehouse_objects_named %||% 0,
+            (part_b$select_star %||% 0) + (part_b$alias_star %||% 0)))
+
+# ---- C. warehouse ---------------------------------------------------------------
+part_c <- NULL
+if (!is.null(dsn) || (!is.null(server) && !is.null(database))) {
+  con <- hvtiRdatabuild::dw_connect(server = server, database = database, dsn = dsn)
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  if (!nrow(objects) && length(cfg$sources)) {
+    objects <- data.frame(db = NA_character_, object = tolower(names(cfg$sources)))
+  }
+  qi <- function(x) DBI::dbQuoteIdentifier(con, x)
+  catalog <- function(db) {
+    pre <- if (is.na(db)) "" else paste0(qi(db), ".")
+    DBI::dbGetQuery(con, paste0(
+      "SELECT LOWER(c.TABLE_SCHEMA) AS sch, LOWER(c.TABLE_NAME) AS object, ",
+      "LOWER(c.COLUMN_NAME) AS col, CASE WHEN v.TABLE_NAME IS NULL THEN 0 ELSE 1 END AS is_view ",
+      "FROM ", pre, "INFORMATION_SCHEMA.COLUMNS c LEFT JOIN ", pre,
+      "INFORMATION_SCHEMA.VIEWS v ON v.TABLE_SCHEMA = c.TABLE_SCHEMA ",
+      "AND v.TABLE_NAME = c.TABLE_NAME"))
+  }
+  per_db <- lapply(split(objects, ifelse(is.na(objects$db), "", objects$db)), function(o) {
+    db <- o$db[1]   # NA: a two-part name, read in the connection's own database
+    cat_db <- catalog(db)
+    mine <- cat_db[cat_db$sch == "dbo" & cat_db$object %in% o$object, ]
+    rows <- vapply(o$object, function(obj) {
+      nm <- if (is.na(db)) paste0("dbo.", qi(obj)) else paste0(qi(db), ".dbo.", qi(obj))
+      tryCatch(as.numeric(DBI::dbGetQuery(con, paste0("SELECT COUNT_BIG(*) AS n FROM ", nm))$n),
+               error = function(e) NA_real_)
+    }, numeric(1))
+    list(cols = mine$col, objects_found = length(unique(mine$object)),
+         objects_missing = sum(!o$object %in% mine$object),
+         object_columns = nrow(mine), rows = sum(rows, na.rm = TRUE),
+         rows_unreadable = sum(is.na(rows)),
+         all_view_columns = sum(cat_db$is_view == 1),
+         all_views = length(unique(cat_db$object[cat_db$is_view == 1])))
+  })
+  src_cols <- unique(unlist(lapply(per_db, `[[`, "cols")))
+  part_c <- list(
+    per_database = unname(lapply(per_db, function(d) d[names(d) != "cols"])),
+    master_columns = length(canon_cols),
+    master_rows = canon_rows,
+    master_columns_found_in_sources = sum(canon_cols %in% src_cols),
+    master_columns_derived = sum(!canon_cols %in% src_cols),
+    source_columns_not_in_master = sum(!src_cols %in% canon_cols)
+  )
+  if (!is.null(join_specs)) {
+    part_c$join_checks <- unname(lapply(strsplit(join_specs, ",")[[1]], function(s) {
+      p <- strsplit(s, ":", fixed = TRUE)[[1]]
+      if (length(p) != 3L) stop("--join-check takes base:child:key, got: ", s, call. = FALSE)
+      sql <- paste0(
+        "SELECT COUNT_BIG(DISTINCT b.", qi(p[3]), ") AS base_keys, ",
+        "COUNT_BIG(DISTINCT CASE WHEN NOT EXISTS (SELECT 1 FROM dbo.", qi(p[2]),
+        " c WHERE c.", qi(p[3]), " = b.", qi(p[3]), ") THEN b.", qi(p[3]),
+        " END) AS base_keys_without_child FROM dbo.", qi(p[1]), " b")
+      r <- DBI::dbGetQuery(con, sql)
+      out <- list(base_keys = as.numeric(r$base_keys),
+                  dropped_by_inner_join = as.numeric(r$base_keys_without_child))
+      if (emit_names) out$spec <- s
+      out
+    }))
+  }
+  cat(sprintf("warehouse: master has %d columns, %d found in its sources, %d derived\n",
+              part_c$master_columns, part_c$master_columns_found_in_sources,
+              part_c$master_columns_derived))
+}
+
+# ---- write ----------------------------------------------------------------------
+out <- list(
+  `_provenance` = list(
+    scan = "master-copies-scan.R",
+    root = if (root == "/studies") "/studies" else "(non-default root)",
+    scanned_at = format(Sys.time(), "%Y-%m-%d %H:%M"),
+    hvtiRutilities = as.character(utils::packageVersion("hvtiRutilities")),
+    hvtiRdatabuild = as.character(utils::packageVersion("hvtiRdatabuild")),
+    min_size_ratio = size_ratio, near = near_cut, emit_names = emit_names
+  ),
+  copies = part_a, source = part_b, warehouse = part_c
+)
+writeLines(to_json(out), outfile)
+cat("wrote", outfile, "\n")
+if (!is.null(paths_out)) {
+  utils::write.table(copies[, c("path", "study", "class", "jaccard", "year")], paths_out,
+                     sep = "\t", row.names = FALSE, quote = FALSE)
+  cat("wrote", paths_out, "(names study folders: keep it off any repository)\n")
+}
