@@ -183,13 +183,10 @@ check(identical(normalizePath(file.path(sdir, "links", "f000001.sas7bdat")),
 run_sas()
 second <- scan(via_sas, "--headers", "sas", "--sas-dir", sdir)
 if (!file.exists(via_sas)) stop("SAS-header scan wrote no output:\n", paste(second, collapse = "\n"))
-# The haven run has no --sas-dir, so it would walk the links as files: set
-# them aside for it.
+# The haven run has no --sas-dir, and walks the links folder under --root:
+# another config's links must not count as copies (#139 review).
 via_haven <- file.path(root, "via-haven.json")
-aside <- file.path(tempdir(), paste0("links-aside-", Sys.getpid()))
-invisible(file.rename(file.path(sdir, "links"), aside))
 invisible(scan(via_haven))
-invisible(file.rename(aside, file.path(sdir, "links")))
 res_sas <- jsonlite::fromJSON(via_sas); res_hav <- jsonlite::fromJSON(via_haven)
 check(identical(res_sas$copies, res_hav$copies), "SAS headers give the haven result")
 check(res_sas$copies$unreadable == 1, "a file SAS cannot read is unreadable")
@@ -244,6 +241,21 @@ plog2 <- scan(partial, "--headers", "sas", "--sas-dir", sdir)
 check(!file.exists(partial) && any(grepl("not finished", plog2)), "an unfinished SAS run is not read")
 check(any(grepl("--sas-dir", scan(partial, "--headers", "sas"))) && !file.exists(partial),
       "--headers sas without --sas-dir stops")
+# A candidate changed since the SAS run is counted unreadable, not as it was.
+run_sas()
+later <- Sys.time() + 60
+stopifnot(Sys.setFileTime(file.path(root, "cardiac/theta/datasets/2019 copy-of.built.sas7bdat"), later))
+moved <- file.path(root, "moved.json")
+mlog <- scan(moved, "--headers", "sas", "--sas-dir", sdir)
+check(file.exists(moved) && any(grepl("changed since the SAS run", mlog)) &&
+        jsonlite::fromJSON(moved)$copies$unreadable == 2,
+      "a candidate changed since the SAS run is not read")
+# A master rebuilt in place makes every answer stale.
+Sys.setFileTime(file.path(mdir, "built.sas7bdat"), later)
+rebuilt <- file.path(root, "rebuilt.json")
+invisible(scan(rebuilt, "--headers", "sas", "--sas-dir", sdir))
+check(!file.exists(rebuilt) && !file.exists(file.path(sdir, "headers.done")),
+      "a master rebuilt in place makes the SAS answers stale")
 unlink(c(file.path(root, c("cardiac/o'brien", "cardiac/zeta", "cardiac/theta")), sdir), recursive = TRUE)
 
 # Every --join-check is read: a malformed SECOND spec must stop the scan
