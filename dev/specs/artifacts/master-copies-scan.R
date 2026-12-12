@@ -75,7 +75,7 @@
 #     reaches a pattern.
 #   - The JSON output holds counts. Object and column NAMES appear in it only
 #     under --emit-names, and paths never.
-#   - --sas-dir holds the SAS program, the list of every candidate's path,
+#   - --sas-dir holds the SAS program, the list of every candidate's path, size and time,
 #     links to each, the column names of every candidate (unrelated datasets
 #     included) and the SAS log. Like --paths-out: under
 #     /studies/general/_development, never in a repository.
@@ -131,7 +131,10 @@ logical_wd <- local({
   pwd <- Sys.getenv("PWD")
   if (nzchar(pwd) && identical(normalizePath(pwd, mustWork = FALSE), normalizePath(getwd()))) pwd else getwd()
 })
-abs_path <- function(x) ifelse(startsWith(x, "/"), x, file.path(logical_wd, x))
+abs_path <- function(x) {
+  x <- path.expand(x)
+  ifelse(startsWith(x, "/"), x, file.path(logical_wd, x))
+}
 if (!is.null(sas_dir)) {
   sas_dir <- abs_path(sas_dir)
   dir.create(sas_dir, recursive = TRUE, showWarnings = FALSE)
@@ -183,8 +186,9 @@ sas_headers <- function(paths) {
   if (file.exists(f("headers.paths"))) {
     owner <- readLines(f("headers.paths"), n = 1L, warn = FALSE)
     if (length(owner) && owner != paths[[1]]) {
-      stop("--sas-dir ", sas_dir, " holds headers for another master. ",
-           "Give each config its own --sas-dir.", call. = FALSE)
+      stop("--sas-dir ", sas_dir, " holds headers for another master, or for another ",
+           "build of this one (", owner, "). Give each config its own --sas-dir, ",
+           "or delete this one to start over.", call. = FALSE)
     }
   }
   # SAS takes the member name from the file name, and refuses hyphens,
@@ -212,15 +216,22 @@ sas_headers <- function(paths) {
               sprintf("data _null_; set work._h; file %s mod encoding='utf-8'; put \"%d,\" name; run;",
                       q(f("names.csv")), i)))),
             sprintf("data _null_; file %s; put \"done\"; run;", q(f("headers.done"))))
+  # Sizes and times as SAS will see them: a master rebuilt in place makes the
+  # answers stale; a candidate changed since is not read (below).
+  info <- file.info(paths, extra_cols = FALSE)
+  stamp <- sprintf("%.0f\t%.0f", info$size, as.numeric(info$mtime))
   on_disk <- if (file.exists(f("headers.sas"))) readLines(f("headers.sas"), warn = FALSE)
   listed <- if (file.exists(f("headers.paths"))) readLines(f("headers.paths"), warn = FALSE)
-  # Any change (candidates, folder, this script) makes the old answers stale.
-  if (!identical(on_disk, prog) || !identical(listed, paths)) {
+  stamped <- if (file.exists(f("headers.stamps"))) readLines(f("headers.stamps"), warn = FALSE)
+  # Any change (candidates, folder, this script, the master) makes the old answers stale.
+  if (!identical(on_disk, prog) || !identical(listed, paths) ||
+      !identical(stamped[1], stamp[1])) {
     unlink(f(c("names.csv", "headers.done", "links")), recursive = TRUE)
     dir.create(f("links"))
     ok <- file.symlink(paths, links)
     if (!all(ok)) stop("Could not create links in ", f("links"), call. = FALSE)
     writeLines(paths, f("headers.paths"))
+    writeLines(stamp, f("headers.stamps"))
     writeLines(prog, f("headers.sas"))
     cat(sprintf(paste0("headers: wrote a SAS program for %d file(s). On the SAS host run\n",
                        "  cd %s && sas headers.sas\n",
@@ -244,6 +255,14 @@ sas_headers <- function(paths) {
     }
     nm <- tolower(trimws(sub("^[^,]*,", "", ln)))
     for (i in unique(idx)) out[[i]] <- nm[idx == i]
+  }
+  # A candidate changed or gone since the links were written may not hold the
+  # names SAS read: counted as unreadable, not as what it used to be.
+  moved <- which(length(stamped) == length(stamp) & stamped != stamp)
+  if (length(moved)) {
+    out[moved] <- list(NULL)
+    cat(sprintf("headers via SAS: %d file(s) changed since the SAS run, counted unreadable\n",
+                length(moved)))
   }
   cat(sprintf("headers via SAS: %d file(s), %d unreadable (see %s)\n", length(paths),
               sum(vapply(out, is.null, TRUE)), f("headers.log")))
@@ -293,16 +312,13 @@ if (is.null(file_list)) {
   files <- files[keep]
   sizes <- sizes[keep]
 }
-# --sas-dir's own links are not candidates (it may sit under --root).
-# Matched by name, then resolved: only these few paths are resolved, and the
-# walk and --sas-dir may spell the same folder differently (symlinks).
-if (!is.null(sas_dir)) {
-  maybe <- grepl("/links/f[0-9]{6}\\.sas7bdat$", files)
-  keep_out <- maybe
-  keep_out[maybe] <- normalizePath(dirname(files[maybe]), mustWork = FALSE) ==
-    normalizePath(file.path(sas_dir, "links"), mustWork = FALSE)
-  files <- files[!keep_out]; sizes <- sizes[!keep_out]
-}
+# No --sas-dir's links are candidates, this run's or another config's (they
+# sit under --root and point at real files, so each would count twice).
+# Matched by name, then by the headers.sas beside the links folder.
+maybe <- grepl("/links/f[0-9]{6}\\.sas7bdat$", files)
+keep_out <- maybe
+keep_out[maybe] <- file.exists(file.path(dirname(dirname(files[maybe])), "headers.sas"))
+files <- files[!keep_out]; sizes <- sizes[!keep_out]
 # FAIL LOUD: an empty listing is a dropped mount far more often than a finding.
 if (!length(files)) stop("No .sas7bdat files under --root. Is the share mounted?",
                          call. = FALSE)
