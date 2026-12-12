@@ -95,6 +95,22 @@ check(res$copies$copy_extra_columns_median == 1, "copies add a median of one col
 check(res$copies$copy_missing_columns_median == 1, "copies lack a median of one master column")
 check(identical(unlist(res$copies$copies_by_containment), c(`0.8-0.9` = 1L, `0.9-0.99` = 1L, `0.99-1` = 1L)),
       "containment is reported in bands")
+# The bands start at --contain, whatever it is (#139 review).
+low <- file.path(root, "low.json")
+invisible(system2(file.path(R.home("bin"), "Rscript"),
+                  c(scan_script, "--config", cfg, "--root", root, "--out", low, "--contain", "0.7"),
+                  stdout = TRUE, stderr = TRUE))
+check(identical(names(jsonlite::fromJSON(low)$copies$copies_by_containment), c("0.7-0.9", "0.9-0.99", "0.99-1")) &&
+        jsonlite::fromJSON(low)$copies$copies == 4, "the bands start at --contain")
+# A mistyped number stops before the walk, not after the header pass.
+for (bad in list(c("--contain", "x"), c("--contain", "0"), c("--full-size-ratio", "x"), c("--min-size-ratio", "-1"))) {
+  blog <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),
+                                   c(scan_script, "--config", cfg, "--root", root, "--out", low, bad),
+                                   stdout = TRUE, stderr = TRUE))
+  check(any(grepl(bad[[1]], blog, fixed = TRUE)) && !any(grepl("^fingerprint|^headers", blog)),
+        paste(bad, collapse = " "))
+}
+unlink(low)
 
 # Regression (#135 review): multi-line, %* and apostrophe comments, quoted
 # literals and an uppercase DBO. Only vw_base, vw_valve and VW_UPPER are real.

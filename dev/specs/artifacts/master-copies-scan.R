@@ -45,7 +45,9 @@
 #      least --full-size-ratio, default 0.5, of the master's bytes) and
 #      `row_subset` (a cohort's rows). Copies in the master's own study (its
 #      retained builds) are counted apart from copies in other studies, and
-#      all are grouped by fingerprint to count distinct variants.
+#      all are grouped by fingerprint to count distinct variants. Those two
+#      counts, the studies and the years take identical files with copies;
+#      `copies`, its bands and its medians take copies alone.
 #   B. SOURCE (always). The master's build program, from `build_program` in
 #      master.yml, is read for the warehouse objects it names (two- and
 #      three-part `dbo` names) and for how it selects from them: `alias.*` or
@@ -106,9 +108,17 @@ root_arg   <- getarg("--root", "/studies")
 outfile    <- getarg("--out", "master-copies.json")
 paths_out  <- getarg("--paths-out")
 file_list  <- getarg("--file-list")
-size_ratio <- as.numeric(getarg("--min-size-ratio", "0"))
-full_ratio <- as.numeric(getarg("--full-size-ratio", "0.5"))
-contain_at <- as.numeric(getarg("--contain", "0.8"))
+size_ratio <- suppressWarnings(as.numeric(getarg("--min-size-ratio", "0")))
+full_ratio <- suppressWarnings(as.numeric(getarg("--full-size-ratio", "0.5")))
+contain_at <- suppressWarnings(as.numeric(getarg("--contain", "0.8")))
+# FAIL LOUD before the walk: a mistyped number would otherwise stop the run
+# after the header pass, or quietly empty the size classes.
+ratio_ok <- function(x, lo, hi) length(x) == 1L && is.finite(x) && x >= lo && x <= hi
+if (!ratio_ok(size_ratio, 0, Inf)) stop("--min-size-ratio must be a number >= 0", call. = FALSE)
+if (!ratio_ok(full_ratio, 0, Inf)) stop("--full-size-ratio must be a number >= 0", call. = FALSE)
+if (!ratio_ok(contain_at, 0, 1) || contain_at == 0) {
+  stop("--contain must be a number above 0 and at most 1", call. = FALSE)
+}
 if ("--near" %in% args) stop("--near is gone: copies are classed by --contain (default 0.8).", call. = FALSE)
 sample_mb  <- suppressWarnings(as.numeric(getarg("--sample-mb", "64")))
 # A budget under 16 bytes gives empty blocks: every sample would hash alike and
@@ -391,6 +401,12 @@ fingerprint <- function(f, sz, i, k) {
 }
 near_rows <- which(copies$class == "copy")
 near_size <- file.size(copies$path[near_rows])
+# A copy gone since its headers were read has no size or bytes to compare.
+gone <- is.na(near_size)
+copies$class[near_rows[gone]] <- "unreadable"
+near_rows <- near_rows[!gone]; near_size <- near_size[!gone]
+copies$size <- rep(NA_real_, nrow(copies))
+copies$size[near_rows] <- near_size
 collide <- near_size %in% c(canon_size, near_size[duplicated(near_size)])
 copies$md5[near_rows] <- paste0("size:", near_size)
 to_hash <- near_rows[collide]
@@ -405,14 +421,16 @@ copies$study <- study_of(copies$path)
 copies$year <- format(file.mtime(copies$path), "%Y")
 home <- study_of(canon)
 copies$size_class <- ifelse(copies$class == "copy",
-                            ifelse(file.size(copies$path) >= full_ratio * canon_size,
+                            ifelse(copies$size >= full_ratio * canon_size,
                                    "full_size", "row_subset"), NA)
 
 kept <- copies$class %in% c("identical", "copy")
 at_home <- kept & !is.na(copies$study) & !is.na(home) & copies$study == home
 is_copy <- copies$class == "copy"
-band <- cut(copies$containment[is_copy], c(-Inf, 0.9, 0.99, Inf), right = FALSE,
-            labels = c("0.8-0.9", "0.9-0.99", "0.99-1"))
+# Bands start at --contain, so the labels say what they hold.
+brk <- sort(unique(c(contain_at, c(0.9, 0.99)[c(0.9, 0.99) > contain_at])))
+band <- cut(copies$containment[is_copy], c(brk, Inf), right = FALSE,
+            labels = paste(brk, c(brk[-1], 1), sep = "-"))
 tab <- function(x) as.list(table(factor(x, levels = sort(unique(x)))))
 part_a <- list(
   sas7bdat_scanned = length(files),
@@ -432,7 +450,7 @@ part_a <- list(
   copy_extra_columns_median = if (any(is_copy)) stats::median(copies$extra[is_copy]) else NA,
   copy_missing_columns_median = if (any(is_copy)) stats::median(copies$missing[is_copy]) else NA,
   master_mb = round(canon_size / 2^20, 1),
-  copies_total_mb = round(sum(file.size(copies$path[kept])) / 2^20, 1)
+  copies_total_mb = round(sum(copies$size[kept]) / 2^20, 1)
 )
 cat(sprintf(paste("copies: %d identical, %d copies (%d full size, %d row subsets),",
                   "%d in the master's own study, %d same-name-only, %d unreadable,",
