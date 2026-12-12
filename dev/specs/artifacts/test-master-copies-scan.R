@@ -12,7 +12,7 @@
 self <- sub("^--file=", "",
             grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE))
 here <- if (length(self)) dirname(self[[1]]) else "."
-scan_script <- file.path(here, "master-copies-scan.R")
+scan_script <- normalizePath(file.path(here, "master-copies-scan.R"))
 stopifnot(file.exists(scan_script))
 
 for (p in c("hvtiRutilities", "hvtiRdatabuild", "haven", "jsonlite")) {
@@ -122,6 +122,141 @@ res_list <- jsonlite::fromJSON(via_list)
 check(identical(res_list$copies, res$copies), "--file-list reproduces the walk's copies result")
 check(any(grepl("3 malformed, 1 outside", log)), "the list's rejects are reported")
 check(isTRUE(res_list[["_provenance"]]$file_list), "provenance records the list")
+
+# --headers sas reads column names with PROC CONTENTS, because haven reads a
+# whole compressed file to find them (2026-12-11: 36 GB for one header on
+# lri). SAS and R never share a host there, so it is a handoff through
+# --sas-dir: the first run writes headers.sas and stops, SAS runs it on its
+# own host, the second run reads names.csv. CI has no SAS, so a stand-in runs
+# the program with haven: this checks the plumbing (quoting, per-file index,
+# unreadable files, the done marker), not SAS itself. The stand-in refuses a
+# program without nosyntaxcheck or the per-file delete of work._h.
+fake_sas <- file.path(root, "fake-sas.R")
+writeLines(r"---(
+prog <- readLines(commandArgs(TRUE)[[1]])
+setwd(dirname(commandArgs(TRUE)[[1]]))   # as on the SAS host: cd D && sas headers.sas
+txt <- paste(prog, collapse = "\n")
+stopifnot(grepl("nosyntaxcheck", txt), grepl("nofmterr", txt), grepl("validvarname=any", txt), grepl("delete _h", txt), grepl("fdelete('_done')", txt, fixed = TRUE))
+unq <- function(x) gsub("''", "'", x, fixed = TRUE)
+paths <- unq(sub(".*data='(.*)' out=.*", "\\1", grep("^proc contents", prog, value = TRUE)))
+puts <- grep("put \"[0-9]+,\"", prog, value = TRUE)
+csv <- unq(sub(".*file '(.*)' mod encoding='utf-8';.*", "\\1", puts[[1]]))
+# The program's own first steps: delete headers.done, truncate names.csv.
+stopifnot(any(prog == sprintf("data _null_; file '%s' encoding='utf-8'; run;", gsub("'", "''", csv))))
+unlink(c(csv, file.path(dirname(csv), "headers.done")))
+idx <- as.integer(sub('.*put "([0-9]+),".*', "\\1", puts))
+for (j in seq_along(paths)) {
+  nm <- tryCatch(names(haven::read_sas(paths[[j]], n_max = 0)), error = function(e) NULL)
+  if (length(nm)) cat(paste0(idx[[j]], ", ", toupper(nm), "   "), file = csv, sep = "\n", append = TRUE)
+}
+done <- unq(sub(".*file '(.*)';.*", "\\1", grep("put \"done\"", prog, value = TRUE)[[1]]))
+writeLines("done", done)
+)---", fake_sas)
+run_sas <- function() invisible(system2(file.path(R.home("bin"), "Rscript"),
+                                        c(fake_sas, file.path(sdir, "headers.sas"))))
+# Relative, as typed on lri: the program must still write where the scan reads.
+sdir <- file.path(root, "sas-headers")
+scan <- function(out, ...) {
+  old <- setwd(root); on.exit(setwd(old))
+  suppressWarnings(system2(
+    file.path(R.home("bin"), "Rscript"),
+    c(scan_script, "--config", cfg, "--root", root, "--out", out, "--min-size-ratio", "0",
+      sub(sdir, "sas-headers", c(...), fixed = TRUE)),
+    stdout = TRUE, stderr = TRUE))
+}
+# An unreadable candidate, in a folder whose name holds a quote (quoting), and
+# a copy whose file name SAS would refuse as a member name (#138 review).
+put("cardiac/o'brien", "built.sas7bdat", from = file.path(root, "list.tsv"))
+put("cardiac/theta", "2019 copy-of.built.sas7bdat", from = file.path(mdir, "built.sas7bdat"))
+via_sas <- file.path(root, "via-sas.json")
+
+first <- scan(via_sas, "--headers", "sas", "--sas-dir", sdir)
+check(!file.exists(via_sas) && file.exists(file.path(sdir, "headers.sas")),
+      "the first run writes the SAS program and no output")
+check(any(grepl("sas headers.sas", first, fixed = TRUE)), "it says what to run on the SAS host")
+prog <- readLines(file.path(sdir, "headers.sas"))
+targets <- sub(".*data='(.*)' out=.*", "\\1", grep("^proc contents", prog, value = TRUE))
+check(all(grepl("/links/f[0-9]{6}\\.sas7bdat$", targets)) && !any(grepl("theta|o''brien", prog)),
+      "SAS reads every file through a plainly named link; no path is in the program")
+check(identical(normalizePath(file.path(sdir, "links", "f000001.sas7bdat")),
+                normalizePath(file.path(mdir, "built.sas7bdat"))), "link 1 is the master")
+run_sas()
+second <- scan(via_sas, "--headers", "sas", "--sas-dir", sdir)
+if (!file.exists(via_sas)) stop("SAS-header scan wrote no output:\n", paste(second, collapse = "\n"))
+# The haven run has no --sas-dir, and walks the links folder under --root:
+# another config's links must not count as copies (#139 review).
+via_haven <- file.path(root, "via-haven.json")
+invisible(scan(via_haven))
+res_sas <- jsonlite::fromJSON(via_sas); res_hav <- jsonlite::fromJSON(via_haven)
+check(identical(res_sas$copies, res_hav$copies), "SAS headers give the haven result")
+check(res_sas$copies$unreadable == 1, "a file SAS cannot read is unreadable")
+check(res_sas$copies$identical == 2, "the copy with an awkward file name is found")
+check(identical(res_sas[["_provenance"]]$headers, "sas"), "provenance records the header reader")
+
+# A changed candidate list makes the names stale: write a new program, drop
+# the old answers, stop.
+put("cardiac/zeta", "built.sas7bdat", from = file.path(mdir, "built.sas7bdat"))
+stale <- file.path(root, "stale.json")
+invisible(scan(stale, "--headers", "sas", "--sas-dir", sdir))
+check(!file.exists(stale) && !file.exists(file.path(sdir, "names.csv")) &&
+        !file.exists(file.path(sdir, "headers.done")),
+      "a changed candidate list discards the old names and stops")
+# Same candidates, different program (2026-12-11: an older scan wrote
+# relative paths): the program is replaced, not trusted.
+writeLines("old program", file.path(sdir, "headers.sas")); writeLines("done", file.path(sdir, "headers.done"))
+old_prog <- file.path(root, "old-prog.json")
+invisible(scan(old_prog, "--headers", "sas", "--sas-dir", sdir))
+check(!file.exists(old_prog) && !file.exists(file.path(sdir, "headers.done")) &&
+        any(grepl("nosyntaxcheck", readLines(file.path(sdir, "headers.sas")))),
+      "a program that differs from this run's is rewritten and its answers dropped")
+# A rerun of SAS over a finished folder starts clean: no doubled names, and
+# headers.done only at the end (#138 review).
+run_sas(); run_sas()
+rerun <- file.path(root, "rerun.json")
+invisible(scan(rerun, "--headers", "sas", "--sas-dir", sdir))
+check(file.exists(rerun) && !anyDuplicated(readLines(file.path(sdir, "names.csv"))),
+      "a second SAS run over the same folder starts clean: no doubled names")
+# A cut-off or foreign line in names.csv stops the scan, not misattributes.
+cat("garbage line\n12, V1\n", file = file.path(sdir, "names.csv"), append = TRUE)
+garbled <- file.path(root, "garbled.json")
+glog <- scan(garbled, "--headers", "sas", "--sas-dir", sdir)
+check(!file.exists(garbled) && any(grepl("malformed line", glog)), "a malformed names.csv stops the scan")
+# A second master in the same folder is refused, not swapped in.
+cfg_other <- file.path(root, "other.yml")
+invisible(file.copy(file.path(mdir, "built.sas7bdat"), file.path(mdir, "other_master.sas7bdat")))
+writeLines(sub("current: built.sas7bdat", "current: other_master.sas7bdat", readLines(cfg)), cfg_other)
+olog <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),
+                                 c(scan_script, "--config", cfg_other, "--root", root,
+                                   "--out", file.path(root, "other.json"), "--headers", "sas", "--sas-dir", sdir),
+                                 stdout = TRUE, stderr = TRUE))
+check(any(grepl("another master", olog)), "one --sas-dir per master")
+unlink(file.path(mdir, "other_master.sas7bdat"))
+check(any(grepl("--rows", scan(garbled, "--headers", "sas", "--sas-dir", sdir, "--rows"))),
+      "--rows is refused with --headers sas")
+run_sas()
+# A SAS run that has not finished (no done marker) is not read.
+run_sas(); unlink(file.path(sdir, "headers.done"))
+partial <- file.path(root, "partial.json")
+plog2 <- scan(partial, "--headers", "sas", "--sas-dir", sdir)
+check(!file.exists(partial) && any(grepl("not finished", plog2)), "an unfinished SAS run is not read")
+check(any(grepl("--sas-dir", scan(partial, "--headers", "sas"))) && !file.exists(partial),
+      "--headers sas without --sas-dir stops")
+# A candidate changed since the SAS run is counted unreadable, not as it was.
+run_sas()
+later <- Sys.time() + 60
+stopifnot(Sys.setFileTime(file.path(root, "cardiac/theta/datasets/2019 copy-of.built.sas7bdat"), later))
+moved <- file.path(root, "moved.json")
+mlog <- scan(moved, "--headers", "sas", "--sas-dir", sdir)
+check(file.exists(moved) && any(grepl("changed since the SAS run", mlog)) &&
+        jsonlite::fromJSON(moved)$copies$unreadable == 2,
+      "a candidate changed since the SAS run is not read")
+# A master rebuilt in place makes every answer stale.
+Sys.setFileTime(file.path(mdir, "built.sas7bdat"), later)
+rebuilt <- file.path(root, "rebuilt.json")
+invisible(scan(rebuilt, "--headers", "sas", "--sas-dir", sdir))
+check(!file.exists(rebuilt) && !file.exists(file.path(sdir, "headers.done")),
+      "a master rebuilt in place makes the SAS answers stale")
+unlink(c(file.path(root, c("cardiac/o'brien", "cardiac/zeta", "cardiac/theta")), sdir), recursive = TRUE)
 
 # Every --join-check is read: a malformed SECOND spec must stop the scan
 # before the walk (#135 review: getarg() kept only the first).
