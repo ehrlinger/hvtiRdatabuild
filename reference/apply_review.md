@@ -96,7 +96,7 @@ if (requireNamespace("duckdb", quietly = TRUE)) {
   reviewed$meta$status
 }
 #> duckdb keeps downloaded extensions and secrets in a temporary directory:
-#> ℹ /tmp/RtmplL7EFv/duckdb
+#> ℹ /tmp/RtmpSo2qiJ/duckdb
 #> This is removed when the R session ends.
 #> • Extensions are re-downloaded each session.
 #> • Secrets are lost.
