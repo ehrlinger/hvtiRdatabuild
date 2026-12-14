@@ -1,5 +1,15 @@
 # No PHI: identifiers and values are invented. Fixtures in helper-master-pull.R.
 
+test_that("a frozen pull carries the warehouse load it read", {
+  f <- local_freeze_setup()
+  DBI::dbWriteTable(f$con, "warehouse_load", data.frame(load_id = "L20261201"))
+  pull <- pull_demo(f$con, demo_query(), load_view = "warehouse_load")
+  release <- freeze_study_pull(pull, f$config, f$dir, "st0000_pull",
+                               extract_date = "2026-11-16")
+  prov <- read_pull_provenance(file.path(f$dir, release$file))
+  expect_identical(prov$warehouse_load, "L20261201")
+})
+
 test_that("a query cohort runs through pull, build and freeze, end to end", {
   f <- local_freeze_setup()
   pull <- pull_demo(f$con, demo_query())
@@ -12,6 +22,7 @@ test_that("a query cohort runs through pull, build and freeze, end to end", {
   prov <- read_pull_provenance(file.path(f$dir, release$file))
   expect_identical(prov$schema, 1L)
   expect_identical(prov$sql_commit, "abc1234")
+  expect_identical(prov$warehouse_load, NA_character_)
   expect_setequal(unlist(prov$applied_correction_ids), c("C1", "C2"))
   expect_setequal(unlist(prov$corrections_in_effect), c("C1", "C2"))
   expect_identical(prov$cohort_definition$index, "first")
