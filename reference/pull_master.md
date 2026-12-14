@@ -21,6 +21,7 @@ pull_master(
   applied_view = paste0(master, "_corrections_applied"),
   deployment_view = paste0(master, "_deployment"),
   parity_view = paste0(master, "_parity"),
+  load_view = NULL,
   columns,
   study_config
 )
@@ -71,6 +72,15 @@ pull_master(
   Character. The master's applied-corrections, deployment and
   parity-verdict views.
 
+- load_view:
+
+  Character or `NULL`. A view holding one row with a `load_id` column
+  that names the warehouse load the data come from, optionally
+  schema-qualified. It is read in the same snapshot as the data and
+  recorded as `warehouse_load`. No name is assumed, because where the
+  load marker lives is the warehouse team's decision; with the default
+  `NULL`, `warehouse_load` is `NA`.
+
 - columns:
 
   Deprecated; use `var_cols`.
@@ -86,10 +96,10 @@ unit: the key columns, `var_cols` and `cohort_unit`), `cohort` (the
 cohort record, ending with the `in_master` stage) and `meta`: the
 family's provenance record (`package`, `version`, `sha`, `method`,
 `seed`, `rng_kind`, `time`), then `master`, `sql_commit`,
-`applied_correction_ids`, `corrections_in_effect`, `parity_verified_at`,
-`read_at`, `columns`, `cohort_definition`, `study_config_sha256`,
-`n_cohort`, `n_matched`, `n_unmatched`, `status` (`"complete"`, or
-`"awaiting review"` while chart review is pending; see
+`warehouse_load`, `applied_correction_ids`, `corrections_in_effect`,
+`parity_verified_at`, `read_at`, `columns`, `cohort_definition`,
+`study_config_sha256`, `n_cohort`, `n_matched`, `n_unmatched`, `status`
+(`"complete"`, or `"awaiting review"` while chart review is pending; see
 [`apply_review()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/apply_review.md))
 and `review_decisions_sha256` (`NA` until review is applied). `review`
 holds the review `queue` (`cohort_unit`, `criterion_id`), each unit's
@@ -170,7 +180,7 @@ if (requireNamespace("duckdb", quietly = TRUE)) {
   DBI::dbDisconnect(con, shutdown = TRUE)
 }
 #> duckdb keeps downloaded extensions and secrets in a temporary directory:
-#> ℹ /tmp/Rtmpo6vKbK/duckdb
+#> ℹ /tmp/Rtmpco33Fm/duckdb
 #> This is removed when the R session ends.
 #> • Extensions are re-downloaded each session.
 #> • Secrets are lost.

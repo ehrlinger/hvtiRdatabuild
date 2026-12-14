@@ -19,10 +19,11 @@ read_pull_provenance(path)
 
 A list: `schema`; for a pull frozen with the provenance record, that
 record (`package`, `version`, `sha`, `method`, `seed`, `rng_kind`, and
-`time` as ISO 8601 text); then `master`, `sql_commit`,
-`applied_correction_ids`, `corrections_in_effect`, `parity_verified_at`,
-`read_at`, `columns`, `cohort_definition`, `study_config_sha256`,
-`n_cohort`, `n_matched`, `n_unmatched` and `cohort_stages`.
+`time` as ISO 8601 text); then `master`, `sql_commit`, `warehouse_load`
+(for a pull frozen with it), `applied_correction_ids`,
+`corrections_in_effect`, `parity_verified_at`, `read_at`, `columns`,
+`cohort_definition`, `study_config_sha256`, `n_cohort`, `n_matched`,
+`n_unmatched` and `cohort_stages`.
 
 ## See also
 
@@ -59,7 +60,7 @@ if (requireNamespace("duckdb", quietly = TRUE) &&
   unlink(c(config, published), recursive = TRUE)
 }
 #> duckdb keeps downloaded extensions and secrets in a temporary directory:
-#> ℹ /tmp/Rtmpo6vKbK/duckdb
+#> ℹ /tmp/Rtmpco33Fm/duckdb
 #> This is removed when the R session ends.
 #> • Extensions are re-downloaded each session.
 #> • Secrets are lost.

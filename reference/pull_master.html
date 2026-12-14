@@ -67,6 +67,7 @@ loads or deployments commit.</p>
 <span>  applied_view <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="va">master</span>, <span class="st">"_corrections_applied"</span><span class="op">)</span>,</span>
 <span>  deployment_view <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="va">master</span>, <span class="st">"_deployment"</span><span class="op">)</span>,</span>
 <span>  parity_view <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="va">master</span>, <span class="st">"_parity"</span><span class="op">)</span>,</span>
+<span>  load_view <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  <span class="va">columns</span>,</span>
 <span>  <span class="va">study_config</span></span>
 <span><span class="op">)</span></span></code></pre></div>
@@ -112,6 +113,14 @@ pull. Its checksum is recorded in the provenance.</p></dd>
 applied-corrections, deployment and parity-verdict views.</p></dd>
 
 
+<dt id="arg-load-view">load_view<a class="anchor" aria-label="anchor" href="#arg-load-view"></a></dt>
+<dd><p>Character or <code>NULL</code>. A view holding one row with a <code>load_id</code> column
+that names the warehouse load the data come from, optionally schema-qualified. It
+is read in the same snapshot as the data and recorded as <code>warehouse_load</code>. No name
+is assumed, because where the load marker lives is the warehouse team's decision;
+with the default <code>NULL</code>, <code>warehouse_load</code> is <code>NA</code>.</p></dd>
+
+
 <dt id="arg-columns">columns<a class="anchor" aria-label="anchor" href="#arg-columns"></a></dt>
 <dd><p>Deprecated; use <code>var_cols</code>.</p></dd>
 
@@ -126,7 +135,7 @@ applied-corrections, deployment and parity-verdict views.</p></dd>
 unit: the key columns, <code>var_cols</code> and <code>cohort_unit</code>), <code>cohort</code> (the cohort record,
 ending with the <code>in_master</code> stage) and <code>meta</code>: the family's provenance record
 (<code>package</code>, <code>version</code>, <code>sha</code>, <code>method</code>, <code>seed</code>, <code>rng_kind</code>, <code>time</code>), then <code>master</code>,
-<code>sql_commit</code>, <code>applied_correction_ids</code>, <code>corrections_in_effect</code>,
+<code>sql_commit</code>, <code>warehouse_load</code>, <code>applied_correction_ids</code>, <code>corrections_in_effect</code>,
 <code>parity_verified_at</code>, <code>read_at</code>, <code>columns</code>, <code>cohort_definition</code>,
 <code>study_config_sha256</code>, <code>n_cohort</code>, <code>n_matched</code>, <code>n_unmatched</code>, <code>status</code>
 (<code>"complete"</code>, or <code>"awaiting review"</code> while chart review is pending; see
@@ -194,7 +203,7 @@ warehouse.</p>
 <span class="r-in"><span>  <span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbDisconnect.html" class="external-link">dbDisconnect</a></span><span class="op">(</span><span class="va">con</span>, shutdown <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="op">}</span></span></span>
 <span class="r-msg co"><span class="r-pr">#&gt;</span> duckdb keeps downloaded extensions and secrets in a temporary directory:</span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> <span style="color: #0000BB;">ℹ</span> /tmp/Rtmpo6vKbK/duckdb</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> <span style="color: #0000BB;">ℹ</span> /tmp/Rtmpco33Fm/duckdb</span>
 <span class="r-msg co"><span class="r-pr">#&gt;</span> This is removed when the R session ends.</span>
 <span class="r-msg co"><span class="r-pr">#&gt;</span> <span style="color: #00BBBB;">•</span> Extensions are re-downloaded each session.</span>
 <span class="r-msg co"><span class="r-pr">#&gt;</span> <span style="color: #00BBBB;">•</span> Secrets are lost.</span>
