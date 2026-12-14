@@ -187,6 +187,17 @@ if (!file.exists(canon)) {
 # written by the program's last step, marks a finished SAS run; a program that
 # differs from the one this run would write is replaced and its answers dropped. The folder
 # names paths: keep it under /studies/general/_development, like --paths-out.
+# A tab, newline or carriage return inside a name would shift or split a
+# line of the TSV or of headers.paths. Backslash is escaped first, so the
+# encoding is one-to-one: decode \\ to a backslash, \t to tab, \n to newline,
+# \r to carriage return.
+esc <- function(x) {
+  for (k in list(c("\\", "\\\\"), c("\t", "\\t"), c("\n", "\\n"), c("\r", "\\r"))) {
+    x <- gsub(k[1], k[2], x, fixed = TRUE)
+  }
+  x
+}
+
 sas_headers <- function(paths) {
   f <- function(x) file.path(sas_dir, x)
   q <- function(x) paste0("'", gsub("'", "''", x, fixed = TRUE), "'")
@@ -195,7 +206,7 @@ sas_headers <- function(paths) {
   # otherwise keep replacing each other's program and never settle.
   if (file.exists(f("headers.paths"))) {
     owner <- readLines(f("headers.paths"), n = 1L, warn = FALSE)
-    if (length(owner) && owner != paths[[1]]) {
+    if (length(owner) && owner != esc(paths[[1]])) {
       stop("--sas-dir ", sas_dir, " holds headers for another master, or for another ",
            "build of this one (", owner, "). Give each config its own --sas-dir, ",
            "or delete this one to start over.", call. = FALSE)
@@ -234,13 +245,13 @@ sas_headers <- function(paths) {
   listed <- if (file.exists(f("headers.paths"))) readLines(f("headers.paths"), warn = FALSE)
   stamped <- if (file.exists(f("headers.stamps"))) readLines(f("headers.stamps"), warn = FALSE)
   # Any change (candidates, folder, this script, the master) makes the old answers stale.
-  if (!identical(on_disk, prog) || !identical(listed, paths) ||
+  if (!identical(on_disk, prog) || !identical(listed, esc(paths)) ||
       !identical(stamped[1], stamp[1])) {
     unlink(f(c("names.csv", "headers.done", "links")), recursive = TRUE)
     dir.create(f("links"))
     ok <- file.symlink(paths, links)
     if (!all(ok)) stop("Could not create links in ", f("links"), call. = FALSE)
-    writeLines(paths, f("headers.paths"))
+    writeLines(esc(paths), f("headers.paths"))
     writeLines(stamp, f("headers.stamps"))
     writeLines(prog, f("headers.sas"))
     cat(sprintf(paste0("headers: wrote a SAS program for %d file(s). On the SAS host run\n",
@@ -307,7 +318,10 @@ if (is.null(file_list)) {
   # where grep -r walked the same tree in about an hour. Each config repeated it.
   # The sizes come from the list, so no file outside the candidates is touched.
   if (!file.exists(file_list)) stop("--file-list not found: ", file_list, call. = FALSE)
-  ln <- readLines(file_list, warn = FALSE)
+  # Split on newline only: readLines() also ends a line at a carriage return,
+  # which is legal inside a path and would split its row.
+  raw <- readChar(file_list, file.size(file_list), useBytes = TRUE)
+  ln <- strsplit(raw, "\n", fixed = TRUE)[[1]]
   tab <- regexpr("\t", ln, fixed = TRUE)
   # A row is valid only with a whole, nonnegative byte count and a nonempty
   # path. Anything else is malformed, counted, and dropped: an NA size would
@@ -586,7 +600,9 @@ out <- list(
 writeLines(to_json(out), outfile)
 cat("wrote", outfile, "\n")
 if (!is.null(paths_out)) {
-  utils::write.table(copies[, c("path", "study", "class", "size_class", "containment", "year")], paths_out,
+  tsv <- copies[, c("path", "study", "class", "size_class", "containment", "year")]
+  for (j in c("path", "study")) tsv[[j]] <- esc(tsv[[j]])
+  utils::write.table(tsv, paths_out,
                      sep = "\t", row.names = FALSE, quote = FALSE)
   cat("wrote", paths_out, "(names study folders: keep it off any repository)\n")
 }
