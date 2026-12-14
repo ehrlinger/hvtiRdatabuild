@@ -586,7 +586,11 @@ out <- list(
 writeLines(to_json(out), outfile)
 cat("wrote", outfile, "\n")
 if (!is.null(paths_out)) {
-  utils::write.table(copies[, c("path", "study", "class", "size_class", "containment", "year")], paths_out,
+  # A tab or newline inside a folder name would shift or split a row, so both
+  # are written as the two characters \t and \n.
+  tsv <- copies[, c("path", "study", "class", "size_class", "containment", "year")]
+  for (j in c("path", "study")) tsv[[j]] <- gsub("\n", "\\n", gsub("\t", "\\t", tsv[[j]], fixed = TRUE), fixed = TRUE)
+  utils::write.table(tsv, paths_out,
                      sep = "\t", row.names = FALSE, quote = FALSE)
   cat("wrote", paths_out, "(names study folders: keep it off any repository)\n")
 }

@@ -64,7 +64,7 @@ put <- function(study, file, df = NULL, from = NULL) {
   if (!is.null(from)) invisible(file.copy(from, file.path(d, file))) else write_sas7(df, file.path(d, file))
 }
 put("cardiac/alpha", "built.sas7bdat", from = file.path(mdir, "built.sas7bdat"))  # identical
-put("cardiac/beta", "mitral.sas7bdat", frame(c(cols10, "extra1")))                # cohort subset, renamed
+put("cardiac/beta", "mitral\tv2.sas7bdat", frame(c(cols10, "extra1")))            # cohort subset, renamed, tab in name
 put("cardiac/gamma", "built.sas7bdat", frame(c("x1", "x2")))                      # name only
 put("cardiac/delta", "small.sas7bdat", frame("y1", n = 2))                        # unrelated
 put("cardiac/home", "built_old.sas7bdat", frame(cols10[1:9]))                     # older build, home study
@@ -134,6 +134,8 @@ check(!grepl("vw_|SYN1|alpha|beta|creds", text), "no names, values or paths with
 check(res[["_provenance"]]$root == "(non-default root)", "the root is not recorded")
 check(sum(grepl("beta", readLines(tsv))) == 1, "the internal TSV locates the renamed copy")
 check(!any(grepl("narrow", readLines(tsv))), "a 70% file is not listed")
+check(all(lengths(strsplit(readLines(tsv), "\t", fixed = TRUE)) == 6L), "a tab in a path does not shift a row")
+check(any(grepl("mitral\\tv2", readLines(tsv), fixed = TRUE)), "the tab is written as \\t")
 
 # --file-list gives the same copies result as the walk. The list carries a
 # malformed lines (no tab, a non-numeric size, an empty path) and a path
