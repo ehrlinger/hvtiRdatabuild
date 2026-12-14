@@ -66,6 +66,21 @@
   commit
 }
 
+# The warehouse load a pull read. Where the load marker lives is the data engineering
+# team's decision, so no name is assumed: without a view the load is recorded as NA.
+.read_load <- function(con, load_view, dialect) {
+  if (is.null(load_view)) return(NA_character_)
+  load <- run_step("read warehouse load", DBI::dbGetQuery(
+    con, paste("SELECT load_id FROM", .qualified_name(load_view, dialect))
+  ))
+  id <- as.character(load$load_id)
+  if (length(id) != 1L || is.na(id) || !nzchar(id)) {
+    stop("The load view must hold exactly one non-empty load_id; it holds ",
+         length(id), " row(s). Nothing was pulled.", call. = FALSE)
+  }
+  id
+}
+
 # The parity gate (spec §7.2): a master is offered to study builds only while the most
 # recent parity verdict for its deployed SQL commit is a pass. Fails closed on no
 # verdict, a failed one, or a pass recorded only for another commit. Returns the time
@@ -212,6 +227,11 @@
 #' @param dialect `"mssql"` (the warehouse) or `"duckdb"` (tests).
 #' @param applied_view,deployment_view,parity_view Character. The master's
 #'   applied-corrections, deployment and parity-verdict views.
+#' @param load_view Character or `NULL`. A view holding one row with a `load_id` column
+#'   that names the warehouse load the data come from, optionally schema-qualified. It
+#'   is read in the same snapshot as the data and recorded as `warehouse_load`. No name
+#'   is assumed, because where the load marker lives is the warehouse team's decision;
+#'   with the default `NULL`, `warehouse_load` is `NA`.
 #' @param columns Deprecated; use `var_cols`.
 #' @param study_config Deprecated; use `path`.
 #'
@@ -219,7 +239,7 @@
 #'   unit: the key columns, `var_cols` and `cohort_unit`), `cohort` (the cohort record,
 #'   ending with the `in_master` stage) and `meta`: the family's provenance record
 #'   (`package`, `version`, `sha`, `method`, `seed`, `rng_kind`, `time`), then `master`,
-#'   `sql_commit`, `applied_correction_ids`, `corrections_in_effect`,
+#'   `sql_commit`, `warehouse_load`, `applied_correction_ids`, `corrections_in_effect`,
 #'   `parity_verified_at`, `read_at`, `columns`, `cohort_definition`,
 #'   `study_config_sha256`, `n_cohort`, `n_matched`, `n_unmatched`, `status`
 #'   (`"complete"`, or `"awaiting review"` while chart review is pending; see
@@ -266,7 +286,8 @@ pull_master <- function(con, master, cohort, var_cols, path, mrn_col = "mrn",
                         date_col = "encounter_date", dialect = c("mssql", "duckdb"),
                         applied_view = paste0(master, "_corrections_applied"),
                         deployment_view = paste0(master, "_deployment"),
-                        parity_view = paste0(master, "_parity"), columns, study_config) {
+                        parity_view = paste0(master, "_parity"), load_view = NULL,
+                        columns, study_config) {
   if (!missing(columns)) {
     var_cols <- .renamed_arg("pull_master", "columns", "var_cols", columns, !missing(var_cols))
   }
@@ -274,6 +295,10 @@ pull_master <- function(con, master, cohort, var_cols, path, mrn_col = "mrn",
     path <- .renamed_arg("pull_master", "study_config", "path", study_config, !missing(path))
   }
   dialect <- match.arg(dialect)
+  if (!is.null(load_view) && (!is.character(load_view) || length(load_view) != 1L ||
+                                is.na(load_view) || !nzchar(load_view))) {
+    stop("pull_master(): `load_view` must be NULL or one view name.", call. = FALSE)
+  }
   if (missing(path) || !is.character(path) || length(path) != 1L ||
         is.na(path) || !file.exists(path)) {
     stop("pull_master(): `path` must be the path of an existing study configuration file.",
@@ -315,6 +340,7 @@ pull_master <- function(con, master, cohort, var_cols, path, mrn_col = "mrn",
     read_at <- run_step("read time", DBI::dbGetQuery(con, .read_now_sql(dialect)))$read_at
     commit <- .read_deployment(con, deployment_view, dialect)
     parity_at <- .read_parity(con, parity_view, commit, dialect)
+    load_id <- .read_load(con, load_view, dialect)
     run_step("create cohort temp table", DBI::dbExecute(con, tmp$create))
     if (is_query) {
       run_step("select cohort", DBI::dbExecute(
@@ -381,7 +407,7 @@ pull_master <- function(con, master, cohort, var_cols, path, mrn_col = "mrn",
            "to be unique. Nothing was pulled.", call. = FALSE)
     }
     list(data = data, selected = selected, read_at = read_at, commit = commit,
-         parity_at = parity_at,
+         parity_at = parity_at, load_id = load_id,
          applied = sort(unique(as.character(applied$correction_id))),
          in_effect = sort(unique(as.character(in_effect$correction_id))))
   })
@@ -454,6 +480,7 @@ pull_master <- function(con, master, cohort, var_cols, path, mrn_col = "mrn",
   fields <- list(
     master = master,
     sql_commit = read$commit,
+    warehouse_load = read$load_id,
     applied_correction_ids = read$applied,
     corrections_in_effect = read$in_effect,
     parity_verified_at = read$parity_at,
@@ -519,6 +546,9 @@ pull_master <- function(con, master, cohort, var_cols, path, mrn_col = "mrn",
 print.master_pull <- function(x, ...) {
   p <- .pull_meta(x)
   cat("Master pull from ", p$master, " at SQL commit ", p$sql_commit, "\n", sep = "")
+  if (!is.null(p$warehouse_load) && !is.na(p$warehouse_load)) {
+    cat("  warehouse load: ", p$warehouse_load, "\n", sep = "")
+  }
   cat("  cohort units: ", p$n_cohort, "; matched: ", p$n_matched,
       "; unmatched: ", p$n_unmatched, "\n", sep = "")
   cat("  columns: ", length(p$columns), "; corrections applied: ",

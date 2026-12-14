@@ -16,6 +16,7 @@ pull_master(
   applied_view = paste0(master, "_corrections_applied"),
   deployment_view = paste0(master, "_deployment"),
   parity_view = paste0(master, "_parity"),
+  load_view = NULL,
   columns,
   study_config
 )
@@ -41,6 +42,12 @@ pull. Its checksum is recorded in the provenance.}
 \item{applied_view, deployment_view, parity_view}{Character. The master's
 applied-corrections, deployment and parity-verdict views.}
 
+\item{load_view}{Character or \code{NULL}. A view holding one row with a \code{load_id} column
+that names the warehouse load the data come from, optionally schema-qualified. It
+is read in the same snapshot as the data and recorded as \code{warehouse_load}. No name
+is assumed, because where the load marker lives is the warehouse team's decision;
+with the default \code{NULL}, \code{warehouse_load} is \code{NA}.}
+
 \item{columns}{Deprecated; use \code{var_cols}.}
 
 \item{study_config}{Deprecated; use \code{path}.}
@@ -50,7 +57,7 @@ An object of class \code{master_pull}: a list with \code{data} (one row per acti
 unit: the key columns, \code{var_cols} and \code{cohort_unit}), \code{cohort} (the cohort record,
 ending with the \code{in_master} stage) and \code{meta}: the family's provenance record
 (\code{package}, \code{version}, \code{sha}, \code{method}, \code{seed}, \code{rng_kind}, \code{time}), then \code{master},
-\code{sql_commit}, \code{applied_correction_ids}, \code{corrections_in_effect},
+\code{sql_commit}, \code{warehouse_load}, \code{applied_correction_ids}, \code{corrections_in_effect},
 \code{parity_verified_at}, \code{read_at}, \code{columns}, \code{cohort_definition},
 \code{study_config_sha256}, \code{n_cohort}, \code{n_matched}, \code{n_unmatched}, \code{status}
 (\code{"complete"}, or \code{"awaiting review"} while chart review is pending; see

@@ -145,6 +145,25 @@ test_that("an epoch with no qualifying encounters is an error", {
   expect_error(pull_demo(con, q), "No qualifying encounters")
 })
 
+test_that("a load view records the warehouse load; without one it is NA", {
+  con <- local_master_db()
+  DBI::dbWriteTable(con, "warehouse_load", data.frame(load_id = "L20261201"))
+  res <- pull_demo(con, demo_query(), load_view = "warehouse_load")
+  expect_identical(res$meta$warehouse_load, "L20261201")
+  expect_true(any(grepl("warehouse load: L20261201", capture.output(print(res)),
+                        fixed = TRUE)))
+  expect_identical(pull_demo(con, demo_query())$meta$warehouse_load, NA_character_)
+})
+
+test_that("a load view without exactly one load_id stops the pull", {
+  con <- local_master_db()
+  DBI::dbWriteTable(con, "warehouse_load", data.frame(load_id = c("L1", "L2")))
+  expect_error(pull_demo(con, demo_query(), load_view = "warehouse_load"),
+               "exactly one non-empty load_id")
+  expect_error(pull_demo(con, demo_query(), load_view = c("a", "b")),
+               "`load_view` must be NULL or one view name")
+})
+
 test_that("a deployment view without exactly one commit stops the pull", {
   con <- local_master_db()
   DBI::dbExecute(con, "INSERT INTO master_demo_deployment VALUES ('def5678')")

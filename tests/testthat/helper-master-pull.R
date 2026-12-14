@@ -60,9 +60,9 @@ demo_config <- local({
   path
 })
 
-pull_demo <- function(con, cohort, var_cols = "age", path = demo_config) {
+pull_demo <- function(con, cohort, var_cols = "age", path = demo_config, ...) {
   pull_master(con, "master_demo", cohort, var_cols = var_cols, path = path,
-              dialect = "duckdb")
+              dialect = "duckdb", ...)
 }
 
 add_parity <- function(con, commit, verdict, at) {
