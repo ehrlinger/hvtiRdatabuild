@@ -1,1 +1,0 @@
-- `pull_master()` gains `load_view`: a view holding one `load_id`, read in the same snapshot as the data and recorded as `warehouse_load` in the pull and in a frozen pull's provenance. It defaults to `NULL`, which records `NA`, because where the load marker lives is the warehouse team's decision.
