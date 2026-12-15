@@ -21,7 +21,8 @@ read a study's warehouse modules into R. `build_dataset()` and `derive_vars()`
 assemble and derive the study dataset, recording each cohort step in a
 `cohort_record`. Called from a study's `derive_vars()` callback,
 `interval_censor()` turns dated follow-up into the interval-censored event
-columns PROC HAZARD reads. Master datasets are snapshotted with `snapshot_master()`, lifted
+columns PROC HAZARD reads, and `interval_censor_summary()` counts them as PROC HAZARD's
+initial summary does, to read against the SAS listing. Master datasets are snapshotted with `snapshot_master()`, lifted
 into the warehouse as views with `lift_master()`, and read into a study with
 `pull_master()`, whose cohort `cohort_query()` and its criteria define;
 `build_from_master()` turns the pull into a build. `freeze_study_pull()` and

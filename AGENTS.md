@@ -1,12 +1,12 @@
 # hvtiRdatabuild
 
 Builds analysis-ready clinical datasets from the HVTI data warehouse and verifies them against
-the legacy SAS datasets they replace. Forty-six exports at 0.3.9, in ten groups:
+the legacy SAS datasets they replace. Forty-seven exports at 0.3.9, in ten groups:
 pull (`read_study_config()`, `dw_connect()`, `dw_modules()`, `dw_pull()`, `id_coverage()`),
 pull from master views (`pull_master()`, `cohort_query()` and companions), cohort criteria
 (`criterion()`, `review_criterion()`, `apply_review()` and companions), build (`build_dataset()`,
 `derive_vars()`, `interval_censor()` and the cohort record), vars (`transform_ln()`), verify
-(`snapshot_oracle()`, `compare_built()`), analysis sets, dataset publication, master datasets,
+(`snapshot_oracle()`, `compare_built()`, `interval_censor_summary()`), analysis sets, dataset publication, master datasets,
 and source corrections
 (`propose_corrections()`, `decide_corrections()` and companions), plus three deprecated
 correction functions. `NAMESPACE` is the authority, and

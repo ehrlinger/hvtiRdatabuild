@@ -17,12 +17,16 @@ reference:
     Freeze a SAS-built dataset as a checksummed parquet oracle, then compare
     an R-built dataset against it. Use `snapshot_oracle()` once per legacy
     SAS dataset to create the frozen reference; use `compare_built()` for
-    every R rebuild you want to verify against it.
+    every R rebuild you want to verify against it. Use
+    `interval_censor_summary()` to read an interval-censored response's counts
+    against PROC HAZARD's initial summary in the SAS job's listing.
   contents:
   - snapshot_oracle
   - compare_built
   - print.built_comparison
   - str.built_comparison
+  - interval_censor_summary
+  - print.interval_censor_summary
 
 - title: "Pull: Warehouse to R"
   desc: >
