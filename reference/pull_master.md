@@ -2,9 +2,9 @@
 
 Selects a cohort and reads its rows from a master view in **one
 transaction under snapshot isolation**, so the cohort, its data, the
-corrections applied to it and the deployment it came from describe one
-state of the warehouse even while decisions, loads or deployments
-commit.
+corrections applied to it, the deployment it came from and, given
+`load_view`, the warehouse load describe one state of the warehouse even
+while decisions, loads or deployments commit.
 
 ## Usage
 
@@ -180,7 +180,7 @@ if (requireNamespace("duckdb", quietly = TRUE)) {
   DBI::dbDisconnect(con, shutdown = TRUE)
 }
 #> duckdb keeps downloaded extensions and secrets in a temporary directory:
-#> ℹ /tmp/Rtmptxkdyo/duckdb
+#> ℹ /tmp/RtmpMWtaEz/duckdb
 #> This is removed when the R session ends.
 #> • Extensions are re-downloaded each session.
 #> • Secrets are lost.

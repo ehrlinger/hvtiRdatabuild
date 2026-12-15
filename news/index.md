@@ -1,5 +1,38 @@
 # Changelog
 
+## hvtiRdatabuild 0.3.9
+
+- [`pull_master()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/pull_master.md)
+  gains `load_view`: a view holding one `load_id`, read in the same
+  snapshot as the data and recorded as `warehouse_load` in the pull and
+  in a frozen pull’s provenance. It defaults to `NULL`, which records
+  `NA`, because where the load marker lives is the warehouse team’s
+  decision.
+
+- [`interval_censor()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/interval_censor.md)
+  builds, from dated follow-up, the event, interval-flag, lower-bound
+  and upper-bound columns that PROC HAZARD’s `icensor` statement and
+  `hvtiRtemplates`’ `hz` Shape B read: right-censored where no event was
+  found, and censored to (last date known free, date found\] where one
+  was, with `floor` standing in for an unknown lower bound. `event` is 0
+  on every row, as PROC HAZARD reads an interval, so a fifth column,
+  `found`, is 1 on each row where an event was found; count events from
+  it. Call it in a
+  [`derive_vars()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/derive_vars.md)
+  callback, so the dataset carries the interval and no analysis job
+  derives it. It stops, counting rows and naming no value, on a row it
+  cannot read.
+
+- Documentation: the README and
+  [`vignette("coming-from-sas")`](https://ehrlinger.github.io/hvtiRdatabuild/articles/coming-from-sas.md)
+  now introduce
+  [`interval_censor()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/interval_censor.md),
+  with a synthetic example of calling it from a study’s
+  [`derive_vars()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/derive_vars.md)
+  callback, and
+  [`pull_master()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/pull_master.md)’s
+  description names the warehouse load among what one snapshot covers.
+
 ## hvtiRdatabuild 0.3.8
 
 - New

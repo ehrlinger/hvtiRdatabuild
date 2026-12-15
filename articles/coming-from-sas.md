@@ -36,6 +36,7 @@ change; changing a study-specific rule is a code change.
 | `libname library "&STUDY/datasets"` | paths in `study.yaml` |
 | `%macro skip; ... %mend skip;` | `modules:` / named shared `derive:` flags in `study.yaml` |
 | `%vars(in=built, out=built, transf=1)` | `derive_vars(build, config, study_derive)` |
+| a data step building an `icensor` interval | [`interval_censor()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/interval_censor.md), inside `study_derive` |
 | `data x; set y; ... run;` | a `dplyr` pipeline |
 | `PROC CONTENTS` | [`hvtiRutilities::data_dictionary()`](https://ehrlinger.github.io/hvtiRutilities/reference/data_dictionary.html) |
 | `label x = 'Age at surgery';` | `labelled` + [`hvtiRutilities::label_map()`](https://ehrlinger.github.io/hvtiRutilities/reference/label_map.html) |
@@ -119,6 +120,31 @@ cohort_summary(derived$cohort)$stages
 #> 1          selected            Selected    3          0           3
 #> 2             build Patient-level build    3          0           3
 #> 3 study_eligibility   Study eligibility    3          1           2
+```
+
+An event found at a scan or visit, rather than seen when it happened,
+belongs in the same callback.
+[`interval_censor()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/interval_censor.md)
+turns its dates into the `event`, `icensor`, `lower` and `upper` columns
+PROC HAZARD reads, plus `found`, which is 1 on each row where an event
+was found: `event` is 0 on every row, as PROC HAZARD reads an interval,
+so count events from `found`. Deriving them here means the dataset
+carries the interval and no analysis job rebuilds it. The dates below
+are synthetic.
+
+``` r
+
+interval_censor(
+  origin = as.Date(rep("2020-01-01", 3)),
+  upper  = as.Date(c("2021-06-01", "2022-01-01", "2023-01-01")),
+  event  = c(0, 1, 1),
+  lower  = as.Date(c(NA, "2021-01-01", NA)),
+  floor  = 0.01
+)
+#>   event icensor    lower    upper found
+#> 1     0       0 1.415498 1.415498     0
+#> 2     0       1 1.002074 2.001410     1
+#> 3     0       1 0.010000 3.000746     1
 ```
 
 Keep study rules in version-controlled R code. Do not put executable R

@@ -101,8 +101,9 @@ and states every clinical choice itself.
 ## Build: Assemble and Derive
 
 Join the pulled modules into a study’s built dataset, run its
-study-specific derivation code, and carry the cohort’s inclusion and
-exclusion history through both in order.
+study-specific derivation code and the helpers it calls, such as
+interval censoring, and carry the cohort’s inclusion and exclusion
+history through both in order.
 
 - [`build_dataset()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/build_dataset.md)
   : Assemble the patient-level dataset

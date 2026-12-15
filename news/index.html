@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">hvtiRdatabuild</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.8</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.9</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -39,6 +39,12 @@
       <small>Source: <a href="https://github.com/ehrlinger/hvtiRdatabuild/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.3.9" id="hvtirdatabuild-039">hvtiRdatabuild 0.3.9<a class="anchor" aria-label="anchor" href="#hvtirdatabuild-039"></a></h2>
+<ul><li><p><code><a href="../reference/pull_master.html">pull_master()</a></code> gains <code>load_view</code>: a view holding one <code>load_id</code>, read in the same snapshot as the data and recorded as <code>warehouse_load</code> in the pull and in a frozen pull’s provenance. It defaults to <code>NULL</code>, which records <code>NA</code>, because where the load marker lives is the warehouse team’s decision.</p></li>
+<li><p><code><a href="../reference/interval_censor.html">interval_censor()</a></code> builds, from dated follow-up, the event, interval-flag, lower-bound and upper-bound columns that PROC HAZARD’s <code>icensor</code> statement and <code>hvtiRtemplates</code>’ <code>hz</code> Shape B read: right-censored where no event was found, and censored to (last date known free, date found] where one was, with <code>floor</code> standing in for an unknown lower bound. <code>event</code> is 0 on every row, as PROC HAZARD reads an interval, so a fifth column, <code>found</code>, is 1 on each row where an event was found; count events from it. Call it in a <code><a href="../reference/derive_vars.html">derive_vars()</a></code> callback, so the dataset carries the interval and no analysis job derives it. It stops, counting rows and naming no value, on a row it cannot read.</p></li>
+<li><p>Documentation: the README and <code><a href="../articles/coming-from-sas.html">vignette("coming-from-sas")</a></code> now introduce <code><a href="../reference/interval_censor.html">interval_censor()</a></code>, with a synthetic example of calling it from a study’s <code><a href="../reference/derive_vars.html">derive_vars()</a></code> callback, and <code><a href="../reference/pull_master.html">pull_master()</a></code>’s description names the warehouse load among what one snapshot covers.</p></li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.3.8" id="hvtirdatabuild-038">hvtiRdatabuild 0.3.8<a class="anchor" aria-label="anchor" href="#hvtirdatabuild-038"></a></h2>
 <ul><li><p>New <code><a href="../reference/id_coverage.html">id_coverage()</a></code> reports, for each identifier column of a pulled table, how many rows carry a value and how many of those values are found in a reference table, and stops when coverage falls below a threshold (by default, any missing identifier). It reports counts and rates only, never an identifier value (<a href="https://github.com/ehrlinger/hvtiRdatabuild/issues/71" class="external-link">#71</a>).</p></li>

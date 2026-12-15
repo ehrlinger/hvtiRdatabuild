@@ -1,8 +1,8 @@
 # hvtiRdatabuild
 
 Builds analysis-ready clinical datasets from the HVTI data warehouse and
-verifies them against the legacy SAS datasets they replace. Forty-four
-exports after 0.3.7, in nine groups: pull
+verifies them against the legacy SAS datasets they replace. Forty-six
+exports at 0.3.9, in ten groups: pull
 ([`read_study_config()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/read_study_config.md),
 [`dw_connect()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/dw_connect.md),
 [`dw_modules()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/dw_modules.md),
@@ -17,8 +17,11 @@ and companions), cohort criteria
 [`apply_review()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/apply_review.md)
 and companions), build
 ([`build_dataset()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/build_dataset.md),
-[`derive_vars()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/derive_vars.md)
-and the cohort record), verify
+[`derive_vars()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/derive_vars.md),
+[`interval_censor()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/interval_censor.md)
+and the cohort record), vars
+([`transform_ln()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/transform_ln.md)),
+verify
 ([`snapshot_oracle()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/snapshot_oracle.md),
 [`compare_built()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/compare_built.md)),
 analysis sets, dataset publication, master datasets, and source
