@@ -17,7 +17,10 @@ an R-built dataset against it. Use
 [`snapshot_oracle()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/snapshot_oracle.md)
 once per legacy SAS dataset to create the frozen reference; use
 [`compare_built()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/compare_built.md)
-for every R rebuild you want to verify against it.
+for every R rebuild you want to verify against it. Use
+[`interval_censor_summary()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/interval_censor_summary.md)
+to read an interval-censored response’s counts against PROC HAZARD’s
+initial summary in the SAS job’s listing.
 
 - [`snapshot_oracle()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/snapshot_oracle.md)
   : Freeze a SAS-built dataset as a checksummed parquet oracle
@@ -27,6 +30,11 @@ for every R rebuild you want to verify against it.
   : Print a dataset comparison
 - [`str(`*`<built_comparison>`*`)`](https://ehrlinger.github.io/hvtiRdatabuild/reference/str.built_comparison.md)
   : Structure of a dataset comparison, without identifiers
+- [`interval_censor_summary()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/interval_censor_summary.md)
+  : Check interval-censored columns against PROC HAZARD's initial
+  summary
+- [`print(`*`<interval_censor_summary>`*`)`](https://ehrlinger.github.io/hvtiRdatabuild/reference/print.interval_censor_summary.md)
+  : Print an interval-censored response summary
 
 ## Pull: Warehouse to R
 

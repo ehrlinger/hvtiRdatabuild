@@ -33,6 +33,7 @@
 <url><loc>https://ehrlinger.github.io/hvtiRdatabuild/reference/id_coverage.html</loc></url>
 <url><loc>https://ehrlinger.github.io/hvtiRdatabuild/reference/index.html</loc></url>
 <url><loc>https://ehrlinger.github.io/hvtiRdatabuild/reference/interval_censor.html</loc></url>
+<url><loc>https://ehrlinger.github.io/hvtiRdatabuild/reference/interval_censor_summary.html</loc></url>
 <url><loc>https://ehrlinger.github.io/hvtiRdatabuild/reference/lift_master.html</loc></url>
 <url><loc>https://ehrlinger.github.io/hvtiRdatabuild/reference/local_criterion.html</loc></url>
 <url><loc>https://ehrlinger.github.io/hvtiRdatabuild/reference/master_row.html</loc></url>
@@ -42,6 +43,7 @@
 <url><loc>https://ehrlinger.github.io/hvtiRdatabuild/reference/print.cohort_query.html</loc></url>
 <url><loc>https://ehrlinger.github.io/hvtiRdatabuild/reference/print.derive_result.html</loc></url>
 <url><loc>https://ehrlinger.github.io/hvtiRdatabuild/reference/print.id_coverage.html</loc></url>
+<url><loc>https://ehrlinger.github.io/hvtiRdatabuild/reference/print.interval_censor_summary.html</loc></url>
 <url><loc>https://ehrlinger.github.io/hvtiRdatabuild/reference/print.master_pull.html</loc></url>
 <url><loc>https://ehrlinger.github.io/hvtiRdatabuild/reference/print.pull_result.html</loc></url>
 <url><loc>https://ehrlinger.github.io/hvtiRdatabuild/reference/propose_correction.html</loc></url>

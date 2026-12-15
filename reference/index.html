@@ -57,7 +57,7 @@
       </dl></div><div class="section level2">
       <h2 id="verify-r-build-vs-sas-oracle">Verify: R Build vs. SAS Oracle<a class="anchor" aria-label="anchor" href="#verify-r-build-vs-sas-oracle"></a></h2>
 
-      <div class="section-desc"><p>Freeze a SAS-built dataset as a checksummed parquet oracle, then compare an R-built dataset against it. Use <code><a href="../reference/snapshot_oracle.html">snapshot_oracle()</a></code> once per legacy SAS dataset to create the frozen reference; use <code><a href="../reference/compare_built.html">compare_built()</a></code> for every R rebuild you want to verify against it.</p></div>
+      <div class="section-desc"><p>Freeze a SAS-built dataset as a checksummed parquet oracle, then compare an R-built dataset against it. Use <code><a href="../reference/snapshot_oracle.html">snapshot_oracle()</a></code> once per legacy SAS dataset to create the frozen reference; use <code><a href="../reference/compare_built.html">compare_built()</a></code> for every R rebuild you want to verify against it. Use <code><a href="../reference/interval_censor_summary.html">interval_censor_summary()</a></code> to read an interval-censored response’s counts against PROC HAZARD’s initial summary in the SAS job’s listing.</p></div>
 
       <dl></dl></div><div class="section level2">
 
@@ -91,6 +91,20 @@
 
         </dt>
         <dd>Structure of a dataset comparison, without identifiers</dd>
+
+        <dt>
+
+          <code><a href="interval_censor_summary.html">interval_censor_summary()</a></code>
+
+        </dt>
+        <dd>Check interval-censored columns against PROC HAZARD's initial summary</dd>
+
+        <dt>
+
+          <code><a href="print.interval_censor_summary.html">print(<i>&lt;interval_censor_summary&gt;</i>)</a></code>
+
+        </dt>
+        <dd>Print an interval-censored response summary</dd>
       </dl></div><div class="section level2">
       <h2 id="pull-warehouse-to-r">Pull: Warehouse to R<a class="anchor" aria-label="anchor" href="#pull-warehouse-to-r"></a></h2>
 

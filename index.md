@@ -29,7 +29,10 @@ assemble and derive the study dataset, recording each cohort step in a
 callback,
 [`interval_censor()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/interval_censor.md)
 turns dated follow-up into the interval-censored event columns PROC
-HAZARD reads. Master datasets are snapshotted with
+HAZARD reads, and
+[`interval_censor_summary()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/interval_censor_summary.md)
+counts them as PROC HAZARD’s initial summary does, to read against the
+SAS listing. Master datasets are snapshotted with
 [`snapshot_master()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/snapshot_master.md),
 lifted into the warehouse as views with
 [`lift_master()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/lift_master.md),
