@@ -1,1 +1,0 @@
-- Documentation: the README and `vignette("coming-from-sas")` now introduce `interval_censor()`, with a synthetic example of calling it from a study's `derive_vars()` callback, and `pull_master()`'s description names the warehouse load among what one snapshot covers.

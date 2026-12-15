@@ -1,8 +1,8 @@
 Package: hvtiRdatabuild
 Type: Package
 Title: Build and Verify Analytic Datasets for the HVTI CORR Group
-Version: 0.3.8
-Date: 2026-12-08
+Version: 0.3.9
+Date: 2026-12-15
 Authors@R: c(
     person(
       "John", "Ehrlinger",
