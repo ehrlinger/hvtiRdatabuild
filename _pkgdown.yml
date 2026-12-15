@@ -76,6 +76,7 @@ reference:
   contents:
   - build_dataset
   - derive_vars
+  - interval_censor
   - new_cohort_record
   - append_cohort_stage
   - cohort_summary
