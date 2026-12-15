@@ -24,8 +24,10 @@ where \code{upper} is \code{NA}; \code{NULL} when every row has an \code{upper} 
 that it happened after \code{origin}; a SAS job that cannot take 0 used a small positive time.}
 }
 \value{
-A data frame with one row per input row and the columns \code{event} (0 or 1),
-\code{icensor} (1 for an interval-censored row), \code{lower} and \code{upper} (years from \code{origin}).
+A data frame with one row per input row and the columns \code{event} (1 only on an
+exact event, which this function does not produce, so 0 on every row), \code{icensor} (1 for
+an interval-censored row), \code{lower} and \code{upper} (years from \code{origin}), and \code{found} (1 where
+an event was found).
 Unnamed in \code{\link[dplyr:mutate]{dplyr::mutate()}}, its columns are added to the data; rename them to the
 study's names afterwards.
 }
@@ -47,13 +49,18 @@ Each row is one of three kinds:
 some time after \code{origin}".
 }
 
-An interval-censored row carries \code{event = 0} and \code{icensor = 1}, as PROC HAZARD reads it.
+An event with no \code{upper} date is censored up to \code{exit} instead: it was known by the end of
+follow-up, and nothing narrows when.
+
+An interval-censored row carries \code{event = 0} and \code{icensor = 1}, as PROC HAZARD reads it, so
+\code{event} cannot count the events found. \code{found} does: 1 on every row where one was. Point a
+count, or \code{hz}'s cohort check, at \code{found}, and keep \code{event} for SAS and Shape B.
 Times are in years from \code{origin}, at 365.2425 days a year.
 
-A row it cannot read stops it: an \code{event} other than 0 or 1, a row with neither \code{upper} nor
-\code{exit}, an end before \code{origin}, a \code{lower} date on a row with no event, or an interval that
-does not end after it starts. The message counts the rows and names no value, because the
-values are patients' dates.
+A row it cannot read stops it: an \code{event} other than 0 or 1, a row with no \code{origin}, a row
+with neither \code{upper} nor \code{exit}, an end before \code{origin}, a \code{lower} date on a row with no
+event, or an interval that does not end after it starts. The message counts the rows and
+names no value, because the values are patients' dates.
 }
 \examples{
 # Synthetic dates: two patients never found to have the event, two found at a scan.
