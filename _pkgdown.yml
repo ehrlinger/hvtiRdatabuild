@@ -71,8 +71,8 @@ reference:
 - title: "Build: Assemble and Derive"
   desc: >
     Join the pulled modules into a study's built dataset, run its study-specific
-    derivation code, and carry the cohort's inclusion and exclusion history
-    through both in order.
+    derivation code and the helpers it calls, such as interval censoring, and
+    carry the cohort's inclusion and exclusion history through both in order.
   contents:
   - build_dataset
   - derive_vars

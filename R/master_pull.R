@@ -186,9 +186,9 @@
 #' Pull a study's cohort from a master view
 #'
 #' Selects a cohort and reads its rows from a master view in **one transaction under
-#' snapshot isolation**, so the cohort, its data, the corrections applied to it and the
-#' deployment it came from describe one state of the warehouse even while decisions,
-#' loads or deployments commit.
+#' snapshot isolation**, so the cohort, its data, the corrections applied to it, the
+#' deployment it came from and, given `load_view`, the warehouse load describe one state
+#' of the warehouse even while decisions, loads or deployments commit.
 #'
 #' The cohort's keys go into a **session temp table**, which is joined to the master
 #' inside the database. For a [cohort_query()] the epoch, the index and the earlier-

@@ -48,6 +48,7 @@ study-specific rule is a code change.
 | `libname library "&STUDY/datasets"` | paths in `study.yaml` |
 | `%macro skip; ... %mend skip;` | `modules:` / named shared `derive:` flags in `study.yaml` |
 | `%vars(in=built, out=built, transf=1)` | `derive_vars(build, config, study_derive)` |
+| a data step building an `icensor` interval | `interval_censor()`, inside `study_derive` |
 | `data x; set y; ... run;` | a `dplyr` pipeline |
 | `PROC CONTENTS` | `hvtiRutilities::data_dictionary()` |
 | `label x = 'Age at surgery';` | `labelled` + `hvtiRutilities::label_map()` |
@@ -125,6 +126,24 @@ study_derive <- function(data, cohort, config) {
 }
 derived <- derive_vars(built, config, study_derive)
 cohort_summary(derived$cohort)$stages
+```
+
+An event found at a scan or visit, rather than seen when it happened, belongs
+in the same callback. `interval_censor()` turns its dates into the `event`,
+`icensor`, `lower` and `upper` columns PROC HAZARD reads, plus `found`, which
+is 1 on each row where an event was found: `event` is 0 on every row, as PROC
+HAZARD reads an interval, so count events from `found`. Deriving them
+here means the dataset carries the interval and no analysis job rebuilds it.
+The dates below are synthetic.
+
+```{r}
+interval_censor(
+  origin = as.Date(rep("2020-01-01", 3)),
+  upper  = as.Date(c("2021-06-01", "2022-01-01", "2023-01-01")),
+  event  = c(0, 1, 1),
+  lower  = as.Date(c(NA, "2021-01-01", NA)),
+  floor  = 0.01
+)
 ```
 
 Keep study rules in version-controlled R code. Do not put executable R
