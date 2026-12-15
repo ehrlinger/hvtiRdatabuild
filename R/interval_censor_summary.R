@@ -107,6 +107,15 @@ interval_censor_summary <- function(data, time = "upper", icensor = "icensor", l
   )
 }
 
+#' Print an interval-censored response summary
+#'
+#' Prints the counts as PROC HAZARD's initial summary lays them out, then the ranges and the
+#' checks. Counts and ranges only, never a row.
+#'
+#' @param x An `interval_censor_summary` from [interval_censor_summary()].
+#' @param ... Ignored.
+#'
+#' @return `x`, invisibly.
 #' @export
 print.interval_censor_summary <- function(x, ...) {
   k <- x$counts
