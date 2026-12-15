@@ -25,10 +25,11 @@ interval_censor_summary(
 \item{floor}{The lower bound used for an event with no known date free of it, or \code{NULL}.}
 }
 \value{
-An object of class \code{interval_censor_summary}: a list with \code{counts}, a named integer
-vector (\code{observations}, \code{events}, \code{uncensored}, \code{interval_censored}, \code{right_censored});
-\code{ranges}, a data frame with one row per column and the columns \code{role}, \code{variable}, \code{min}
-and \code{max}; and \code{checks}, a data frame with the columns \code{check} and \code{n}.
+An object of class \code{interval_censor_summary}: a list with \code{counts}, a named numeric
+vector (\code{observations} kept, \code{events}, \code{uncensored}, \code{interval_censored},
+\code{right_censored}, \code{total_subjects}, \code{deleted_missing}, \code{deleted_inadmissible}); \code{ranges}, a
+data frame with one row per column and the columns \code{role}, \code{variable}, \code{min} and \code{max}; and
+\code{checks}, a data frame with the columns \code{check} and \code{n}.
 }
 \description{
 Counts the rows of an interval-censored response as PROC HAZARD's "Initial Summary" counts
@@ -38,18 +39,28 @@ numbers can be read against a SAS job's \code{.lst} line by line. It reads colum
 a count in the result, because the point is to compare two builds, not to refuse one.
 }
 \details{
-The counts follow PROC HAZARD: an interval-censored row is one with the \code{icensor} flag 1,
-whatever its \code{event}; an uncensored row has \code{event} 1 and the flag 0; every other row is
-right-censored. The events are the uncensored and interval-censored rows together. The
-interval time's range is taken over the interval-censored rows only, as PROC HAZARD's is.
+The counts follow PROC HAZARD's own reading of each row (\code{readobs.c}, \code{readct.c},
+\code{setobs.c} in the HAZARD source). A row is deleted, and counted apart, when its time, event or
+flag is missing, or its flag is set and its lower bound is missing; or when its time is 0 or
+less, its event or flag is negative, or its flag is set and its lower bound is negative or
+greater than its time. A row whose flag is set and whose lower bound equals its time is read
+as uncensored: its flag is added to its event and cleared. A row with neither an event nor
+the flag is right-censored. The event and flag are counts, so the tallies are their sums
+over the rows kept: the events are the uncensored and interval-censored sums together, and
+the total subjects add the right-censored rows. The ranges are HAZARD's too: time over the
+rows with a positive time, the event (after any equal-bounds row is read as uncensored) and
+the flag over the rows where they are not negative, and the interval time over the rows
+whose flag is set and whose lower bound lies in [0, time).
 
-The checks count rows PROC HAZARD would read without complaint but a study may not mean:
-an interval that does not end after it starts, one that starts before time zero, a row with
-both the event and the flag set, and a missing value in any column read. With \code{found}, the
-study's own event flag (\code{found} from \code{\link[=interval_censor]{interval_censor()}}, or the SAS dataset's event
-column), it also counts interval-censored rows with no event found and found events that
-are neither uncensored nor interval-censored. With \code{floor}, it counts the intervals that
-start at it, the events with no known date free of the event.
+The checks count rows a study may not mean. HAZARD deletes or reads them differently without
+an error, or reads them as written: an interval with equal bounds, read as uncensored; one
+whose lower bound lies past its time or before time zero, deleted; and a row with both the
+event and the flag set, counted under both. With \code{found}, the study's own event flag (\code{found}
+from \code{\link[=interval_censor]{interval_censor()}}, or the SAS dataset's event column), it also counts kept rows
+counted as an event with no event found, and kept rows with an event found that are counted
+as right-censored. With \code{floor}, it counts the intervals that start at it, the events with no
+known date free of the event. Model covariates are not read, so a row HAZARD deletes for a
+missing covariate is counted here.
 
 Only counts and ranges are returned, never a row, because the values are patients'
 follow-up.

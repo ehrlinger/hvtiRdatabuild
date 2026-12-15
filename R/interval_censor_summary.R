@@ -6,18 +6,28 @@
 #' [interval_censor()] or by a SAS DATA step alike, and stops on nothing: a check that fails is
 #' a count in the result, because the point is to compare two builds, not to refuse one.
 #'
-#' The counts follow PROC HAZARD: an interval-censored row is one with the `icensor` flag 1,
-#' whatever its `event`; an uncensored row has `event` 1 and the flag 0; every other row is
-#' right-censored. The events are the uncensored and interval-censored rows together. The
-#' interval time's range is taken over the interval-censored rows only, as PROC HAZARD's is.
+#' The counts follow PROC HAZARD's own reading of each row (`readobs.c`, `readct.c`,
+#' `setobs.c` in the HAZARD source). A row is deleted, and counted apart, when its time, event or
+#' flag is missing, or its flag is set and its lower bound is missing; or when its time is 0 or
+#' less, its event or flag is negative, or its flag is set and its lower bound is negative or
+#' greater than its time. A row whose flag is set and whose lower bound equals its time is read
+#' as uncensored: its flag is added to its event and cleared. A row with neither an event nor
+#' the flag is right-censored. The event and flag are counts, so the tallies are their sums
+#' over the rows kept: the events are the uncensored and interval-censored sums together, and
+#' the total subjects add the right-censored rows. The ranges are HAZARD's too: time over the
+#' rows with a positive time, the event (after any equal-bounds row is read as uncensored) and
+#' the flag over the rows where they are not negative, and the interval time over the rows
+#' whose flag is set and whose lower bound lies in \[0, time).
 #'
-#' The checks count rows PROC HAZARD would read without complaint but a study may not mean:
-#' an interval that does not end after it starts, one that starts before time zero, a row with
-#' both the event and the flag set, and a missing value in any column read. With `found`, the
-#' study's own event flag (`found` from [interval_censor()], or the SAS dataset's event
-#' column), it also counts interval-censored rows with no event found and found events that
-#' are neither uncensored nor interval-censored. With `floor`, it counts the intervals that
-#' start at it, the events with no known date free of the event.
+#' The checks count rows a study may not mean. HAZARD deletes or reads them differently without
+#' an error, or reads them as written: an interval with equal bounds, read as uncensored; one
+#' whose lower bound lies past its time or before time zero, deleted; and a row with both the
+#' event and the flag set, counted under both. With `found`, the study's own event flag (`found`
+#' from [interval_censor()], or the SAS dataset's event column), it also counts kept rows
+#' counted as an event with no event found, and kept rows with an event found that are counted
+#' as right-censored. With `floor`, it counts the intervals that start at it, the events with no
+#' known date free of the event. Model covariates are not read, so a row HAZARD deletes for a
+#' missing covariate is counted here.
 #'
 #' Only counts and ranges are returned, never a row, because the values are patients'
 #' follow-up.
@@ -28,10 +38,11 @@
 #' @param found Name of a 0/1 column saying where an event was found, or `NULL`.
 #' @param floor The lower bound used for an event with no known date free of it, or `NULL`.
 #'
-#' @return An object of class `interval_censor_summary`: a list with `counts`, a named integer
-#'   vector (`observations`, `events`, `uncensored`, `interval_censored`, `right_censored`);
-#'   `ranges`, a data frame with one row per column and the columns `role`, `variable`, `min`
-#'   and `max`; and `checks`, a data frame with the columns `check` and `n`.
+#' @return An object of class `interval_censor_summary`: a list with `counts`, a named numeric
+#'   vector (`observations` kept, `events`, `uncensored`, `interval_censored`,
+#'   `right_censored`, `total_subjects`, `deleted_missing`, `deleted_inadmissible`); `ranges`, a
+#'   data frame with one row per column and the columns `role`, `variable`, `min` and `max`; and
+#'   `checks`, a data frame with the columns `check` and `n`.
 #' @seealso [interval_censor()]
 #' @export
 #' @examples
@@ -67,38 +78,57 @@ interval_censor_summary <- function(data, time = "upper", icensor = "icensor", l
   }
 
   t <- as.numeric(data[[time]])
-  ic <- as.numeric(data[[icensor]])
-  lo <- as.numeric(data[[lower]])
-  ev <- as.numeric(data[[event]])
-  is_ic <- ic %in% 1
-  is_unc <- ev %in% 1 & !is_ic
-  counts <- c(observations = nrow(data), events = sum(is_ic | is_unc), uncensored = sum(is_unc),
-              interval_censored = sum(is_ic), right_censored = sum(!is_ic & !is_unc))
+  c1 <- as.numeric(data[[event]])
+  c3 <- as.numeric(data[[icensor]])
+  ct <- as.numeric(data[[lower]])
+  ok <- function(x) !is.na(x) & x >= 0
+  c1_raw <- c1
+  c3_raw <- c3
+  flagged <- ok(c3) & c3 > 0
+  # readc2: with no rcensor column, a row with neither an event nor the flag is right-censored,
+  # judged before readct reads an equal-bounds interval as uncensored.
+  c2 <- as.numeric(c1 %in% 0 & c3 %in% 0)
+  missing_row <- is.na(t) | is.na(c1) | is.na(c3) | (flagged & is.na(ct))
+  inadmissible <- (!is.na(t) & t <= 0) | (!is.na(c1) & c1 < 0) | (!is.na(c3) & c3 < 0) |
+    (flagged & !is.na(ct) & ct < 0) | (flagged & !is.na(ct) & !is.na(t) & ct > t)
+  equal <- flagged & !is.na(ct) & !is.na(t) & ct == t
+  c1[equal] <- c1[equal] + c3[equal]
+  c3[equal] <- 0
+  kept <- !(missing_row | inadmissible)
+  counts <- c(observations = sum(kept), events = sum((c1 + c3)[kept]),
+              uncensored = sum(c1[kept]), interval_censored = sum(c3[kept]),
+              right_censored = sum(c2[kept]), total_subjects = sum((c1 + c2 + c3)[kept]),
+              deleted_missing = sum(missing_row),
+              deleted_inadmissible = sum(inadmissible & !missing_row))
 
   range_of <- function(x) {
     x <- x[!is.na(x)]
     if (length(x)) range(x) else c(NA_real_, NA_real_)
   }
-  roles <- list(Time = t, Event = ev, `Interval Time` = lo[is_ic], `Interval Censored` = ic)
+  in_interval <- flagged & !is.na(ct) & !is.na(t) & ct >= 0 & ct < t
+  # readc1 and readc3 take the ranges as read; readct widens the event's by a converted row.
+  roles <- list(Time = t[!is.na(t) & t > 0], Event = c(c1_raw[ok(c1_raw)], c1[equal]),
+                `Interval Time` = ct[in_interval], `Interval Censored` = c3_raw[ok(c3_raw)])
   r <- vapply(roles, range_of, numeric(2))
   ranges <- data.frame(role = names(roles), variable = unname(cols[c("time", "event", "lower",
                                                                      "icensor")]),
                        min = r[1, ], max = r[2, ], row.names = NULL)
 
   checks <- c(
-    "missing value in a column read" = sum(!stats::complete.cases(data[cols])),
-    "interval not ending after its lower bound" = sum(is_ic & !is.na(lo) & !is.na(t) & lo >= t),
-    "interval starting before time zero" = sum(is_ic & !is.na(lo) & lo < 0),
-    "event and interval flag both 1" = sum(is_ic & ev %in% 1)
+    "interval with equal bounds, read as uncensored" = sum(equal & kept),
+    "interval with lower bound past its time, deleted" =
+      sum(flagged & !is.na(ct) & !is.na(t) & ct > t),
+    "interval starting before time zero, deleted" = sum(flagged & !is.na(ct) & ct < 0),
+    "event and interval flag both set" = sum(kept & c1 > 0 & c3 > 0)
   )
   if (!is.null(found)) {
     fd <- as.numeric(data[[found]])
     checks <- c(checks,
-                "interval-censored with no event found" = sum(is_ic & !fd %in% 1),
-                "event found but right-censored" = sum(fd %in% 1 & !is_ic & !is_unc))
+                "counted as an event with no event found" = sum(kept & (c1 + c3) > 0 & !fd %in% 1),
+                "event found but right-censored" = sum(kept & fd %in% 1 & c2 > 0))
   }
   if (!is.null(floor)) {
-    checks <- c(checks, "interval starting at floor" = sum(is_ic & !is.na(lo) & lo == floor))
+    checks <- c(checks, "interval starting at floor" = sum(in_interval & kept & ct == floor))
   }
   structure(
     list(counts = counts, ranges = ranges,
@@ -119,11 +149,27 @@ interval_censor_summary <- function(data, time = "upper", icensor = "icensor", l
 #' @export
 print.interval_censor_summary <- function(x, ...) {
   k <- x$counts
-  cat(sprintf("There are %d observations available for analysis with:\n", k[["observations"]]),
-      sprintf("%8d events:\n", k[["events"]]),
-      sprintf("%14d Uncensored\n", k[["uncensored"]]),
-      sprintf("%14d Interval Censored\n", k[["interval_censored"]]),
-      sprintf("%8d Right Censored Observations\n", k[["right_censored"]]), sep = "")
+  n <- function(v) formatC(format(v, digits = 10), width = 12)
+  cat(sprintf("There are %d observations available for analysis with:\n",
+              as.integer(k[["observations"]])))
+  if (k[["interval_censored"]] > 0) {
+    cat(n(k[["events"]]), " events:\n", n(k[["uncensored"]]), "       Uncensored\n",
+        n(k[["interval_censored"]]), "       Interval Censored\n", sep = "")
+  } else {
+    cat(n(k[["events"]]), " events\n", sep = "")
+  }
+  if (k[["right_censored"]] > 0) {
+    cat(n(k[["right_censored"]]), " Right Censored Observations\n", sep = "")
+  }
+  cat(n(k[["total_subjects"]]), " Total Subjects\n", sep = "")
+  if (k[["deleted_missing"]] > 0) {
+    cat(sprintf("Note: %d observation(s) with missing values.\n",
+                as.integer(k[["deleted_missing"]])))
+  }
+  if (k[["deleted_inadmissible"]] > 0) {
+    cat(sprintf("Note: %d observation(s) with inadmissible values.\n",
+                as.integer(k[["deleted_inadmissible"]])))
+  }
   cat("\n")
   print(x$ranges, row.names = FALSE, digits = 7)
   cat("\nChecks (rows):\n")
