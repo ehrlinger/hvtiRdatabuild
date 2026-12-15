@@ -66,6 +66,13 @@ test_that("it stops, naming a count and no value, on what it cannot read", {
   expect_error(ic(scan, found, exit = exit, floor = 10), "2 intervals do not end after")
   expect_error(interval_censor(as.character(surgery), scan, found, exit = exit), "must be Dates")
   expect_error(ic(scan[1:3], found, exit = exit), "same length")
+  expect_error(ic(scan, found, exit = surgery + 400), "exit must be numeric years")
+  expect_error(ic(scan, found, exit = as.character(exit)), "exit must be numeric years")
+  expect_error(ic(scan, found, exit = c(4, Inf, 5, 6)), "1 row has an infinite upper")
+  expect_error(ic(as.Date(c(NA, NA, "2022-01-01", Inf)), found, exit = exit),
+               "1 row has an infinite upper")
+  expect_error(interval_censor(as.Date(c(Inf, 0, 0, 0)), scan, found, exit = exit),
+               "1 row has no origin date")
   msg <- tryCatch(ic(early, found, lower = free, exit = exit), error = conditionMessage)
   expect_false(grepl("2019", msg))
 })

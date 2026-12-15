@@ -23,9 +23,9 @@
 #' Times are in years from `origin`, at 365.2425 days a year.
 #'
 #' A row it cannot read stops it: an `event` other than 0 or 1, a row with no `origin`, a row
-#' with neither `upper` nor `exit`, an end before `origin`, a `lower` date on a row with no
-#' event, or an interval that does not end after it starts. The message counts the rows and
-#' names no value, because the values are patients' dates.
+#' with neither `upper` nor `exit`, an infinite date or `exit`, an end before `origin`, a
+#' `lower` date on a row with no event, or an interval that does not end after it starts. The
+#' message counts the rows and names no value, because the values are patients' dates.
 #'
 #' @param origin Dates, time zero for each row: the operation, say.
 #' @param upper Dates the event was found, or the patient last checked for it, `NA` where
@@ -34,7 +34,8 @@
 #' @param lower Dates each found event is known not to have happened by, or `NULL`. `NA` on a
 #'   row with an event means none is known, and `floor` stands in.
 #' @param exit Numeric years from `origin` to the end of follow-up, used as the censoring time
-#'   where `upper` is `NA`; `NULL` when every row has an `upper` date.
+#'   where `upper` is `NA`; `NULL` when every row has an `upper` date. A date is refused: give
+#'   the years to it.
 #' @param floor The lower bound, in years, for an event with no `lower` date. 0 says only
 #'   that it happened after `origin`; a SAS job that cannot take 0 used a small positive time.
 #'
@@ -67,6 +68,10 @@ interval_censor <- function(origin, upper, event, lower = NULL, exit = NULL, flo
     stop("origin, upper, event, and lower and exit when given, must be the same length.",
          call. = FALSE)
   }
+  if (!is.null(exit) && (!is.numeric(exit) || inherits(exit, c("Date", "POSIXt", "difftime")))) {
+    stop("exit must be numeric years from origin, not a date or text.",
+         call. = FALSE)
+  }
   if (anyNA(event) || !all(event %in% c(0, 1))) {
     stop("event must be 0 or 1 on every row.", call. = FALSE)
   }
@@ -77,11 +82,13 @@ interval_censor <- function(origin, upper, event, lower = NULL, exit = NULL, flo
     stop(k, if (k == 1L) " row " else " rows ", what, call. = FALSE)
   }
   years <- function(to) as.numeric(to - origin) / 365.2425
-  if (anyNA(origin)) rows(sum(is.na(origin)), "has no origin date.")
+  no_origin <- !is.finite(unclass(origin))
+  if (any(no_origin)) rows(sum(no_origin), "has no origin date, or an infinite one.")
 
   up <- years(upper)
   if (!is.null(exit)) up <- ifelse(is.na(upper), exit, up)
   if (anyNA(up)) rows(sum(is.na(up)), "has neither an upper date nor an exit time.")
+  if (any(is.infinite(up))) rows(sum(is.infinite(up)), "has an infinite upper date or exit time.")
   if (any(up < 0)) rows(sum(up < 0), "ends before its origin.")
 
   lo <- if (is.null(lower)) rep(NA_real_, n) else years(lower)

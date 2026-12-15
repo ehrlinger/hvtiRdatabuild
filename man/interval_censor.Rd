@@ -18,7 +18,8 @@ there is none.}
 row with an event means none is known, and \code{floor} stands in.}
 
 \item{exit}{Numeric years from \code{origin} to the end of follow-up, used as the censoring time
-where \code{upper} is \code{NA}; \code{NULL} when every row has an \code{upper} date.}
+where \code{upper} is \code{NA}; \code{NULL} when every row has an \code{upper} date. A date is refused: give
+the years to it.}
 
 \item{floor}{The lower bound, in years, for an event with no \code{lower} date. 0 says only
 that it happened after \code{origin}; a SAS job that cannot take 0 used a small positive time.}
@@ -58,9 +59,9 @@ count, or \code{hz}'s cohort check, at \code{found}, and keep \code{event} for S
 Times are in years from \code{origin}, at 365.2425 days a year.
 
 A row it cannot read stops it: an \code{event} other than 0 or 1, a row with no \code{origin}, a row
-with neither \code{upper} nor \code{exit}, an end before \code{origin}, a \code{lower} date on a row with no
-event, or an interval that does not end after it starts. The message counts the rows and
-names no value, because the values are patients' dates.
+with neither \code{upper} nor \code{exit}, an infinite date or \code{exit}, an end before \code{origin}, a
+\code{lower} date on a row with no event, or an interval that does not end after it starts. The
+message counts the rows and names no value, because the values are patients' dates.
 }
 \examples{
 # Synthetic dates: two patients never found to have the event, two found at a scan.
