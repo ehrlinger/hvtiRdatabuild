@@ -108,6 +108,8 @@ exclusion history through both in order.
   : Assemble the patient-level dataset
 - [`derive_vars()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/derive_vars.md)
   : Apply study-specific variable derivations
+- [`interval_censor()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/interval_censor.md)
+  : Interval-censored events from dated follow-up
 - [`new_cohort_record()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/new_cohort_record.md)
   : Create an ordered cohort history
 - [`append_cohort_stage()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/append_cohort_stage.md)
