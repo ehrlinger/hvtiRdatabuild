@@ -37,6 +37,8 @@
 #'   `icensor` lower bound and `event` statements name. The defaults are [interval_censor()]'s.
 #' @param found Name of a 0/1 column saying where an event was found, or `NULL`.
 #' @param floor The lower bound used for an event with no known date free of it, or `NULL`.
+#'   A lower bound within a thousandth of it matches, as a SAS numeric stored in fewer than 8
+#'   bytes does not hold it exactly.
 #'
 #' @return An object of class `interval_censor_summary`: a list with `counts`, a named numeric
 #'   vector (`observations` kept, `events`, `uncensored`, `interval_censored`,
@@ -128,7 +130,10 @@ interval_censor_summary <- function(data, time = "upper", icensor = "icensor", l
                 "event found but right-censored" = sum(kept & fd %in% 1 & c2 > 0))
   }
   if (!is.null(floor)) {
-    checks <- c(checks, "interval starting at floor" = sum(in_interval & kept & ct == floor))
+    # A SAS numeric stored in 3 or 4 bytes holds 0.01 as 0.0099999998, so match within a
+    # thousandth of floor (or 1e-8 years at a floor of 0), not exactly.
+    near <- abs(ct - floor) <= max(1e-8, abs(floor) * 1e-3)
+    checks <- c(checks, "interval starting at floor" = sum(in_interval & kept & near))
   }
   structure(
     list(counts = counts, ranges = ranges,

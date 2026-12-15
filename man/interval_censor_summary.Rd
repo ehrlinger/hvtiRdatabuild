@@ -22,7 +22,9 @@ interval_censor_summary(
 
 \item{found}{Name of a 0/1 column saying where an event was found, or \code{NULL}.}
 
-\item{floor}{The lower bound used for an event with no known date free of it, or \code{NULL}.}
+\item{floor}{The lower bound used for an event with no known date free of it, or \code{NULL}.
+A lower bound within a thousandth of it matches, as a SAS numeric stored in fewer than 8
+bytes does not hold it exactly.}
 }
 \value{
 An object of class \code{interval_censor_summary}: a list with \code{counts}, a named numeric

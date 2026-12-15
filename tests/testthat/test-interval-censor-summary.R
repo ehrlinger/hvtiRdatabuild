@@ -89,6 +89,16 @@ test_that("it reads a SAS-built response, and counts an event with no event foun
   expect_equal(n[["interval starting at floor"]], 1)
 })
 
+test_that("the floor matches a lower bound SAS stored in fewer than 8 bytes", {
+  # 0.01 kept in a 4-byte SAS numeric reads back as 0.00999999977648258
+  short <- 0.00999999977648258
+  d <- data.frame(upper = c(2, 3, 4), lower = c(short, 0.0105, 1), icensor = c(1, 1, 1),
+                  event = c(0, 0, 0))
+  n <- counted(interval_censor_summary(d, floor = 0.01))
+  expect_equal(n[["interval starting at floor"]], 1)
+  expect_equal(counted(interval_censor_summary(d, floor = 0))[["interval starting at floor"]], 0)
+})
+
 test_that("event and flag are counts, summed as HAZARD sums them", {
   d <- data.frame(upper = c(2, 3), lower = c(1, 3), icensor = c(2, 0), event = c(1, 0))
   s <- interval_censor_summary(d)

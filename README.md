@@ -16,19 +16,20 @@ them against the legacy SAS datasets they replace.
 ## Status
 
 `snapshot_oracle()` and `compare_built()` verify an R-built dataset against its
-SAS oracle. `read_study_config()`, `dw_connect()`, `dw_modules()` and `dw_pull()`
-read a study's warehouse modules into R. `build_dataset()` and `derive_vars()`
-assemble and derive the study dataset, recording each cohort step in a
-`cohort_record`. Called from a study's `derive_vars()` callback,
+SAS oracle. `read_study_config()`, `dw_connect()`, `dw_modules()` and
+`dw_pull()` read a study's warehouse modules into R. `build_dataset()` and
+`derive_vars()` assemble and derive the study dataset, recording each cohort
+step in a `cohort_record`. Called from a study's `derive_vars()` callback,
 `interval_censor()` turns dated follow-up into the interval-censored event
-columns PROC HAZARD reads, and `interval_censor_summary()` counts them as PROC HAZARD's
-initial summary does, to read against the SAS listing. Master datasets are snapshotted with `snapshot_master()`, lifted
-into the warehouse as views with `lift_master()`, and read into a study with
-`pull_master()`, whose cohort `cohort_query()` and its criteria define;
-`build_from_master()` turns the pull into a build. `freeze_study_pull()` and
-`publish_dataset()` publish a release. `write_analysis_set()` materializes a
-declared selection from a built dataset, and `read_analysis_set()` reads a stale
-checkpoint only in a draft, with a note, and refuses it in a final render.
+columns PROC HAZARD reads, and `interval_censor_summary()` counts them as PROC
+HAZARD's initial summary does, to read against the SAS listing. Master datasets
+are snapshotted with `snapshot_master()`, lifted into the warehouse as views
+with `lift_master()`, and read into a study with `pull_master()`, whose cohort
+`cohort_query()` and its criteria define; `build_from_master()` turns the pull
+into a build. `freeze_study_pull()` and `publish_dataset()` publish a release.
+`write_analysis_set()` materializes a declared selection from a built dataset,
+and `read_analysis_set()` reads a stale checkpoint only in a draft, with a note,
+and refuses it in a final render.
 
 ## Installation
 
