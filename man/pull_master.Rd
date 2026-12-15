@@ -73,9 +73,9 @@ the same snapshot, including any that changed who qualified.
 }
 \description{
 Selects a cohort and reads its rows from a master view in \strong{one transaction under
-snapshot isolation}, so the cohort, its data, the corrections applied to it and the
-deployment it came from describe one state of the warehouse even while decisions,
-loads or deployments commit.
+snapshot isolation}, so the cohort, its data, the corrections applied to it, the
+deployment it came from and, given \code{load_view}, the warehouse load describe one state
+of the warehouse even while decisions, loads or deployments commit.
 }
 \details{
 The cohort's keys go into a \strong{session temp table}, which is joined to the master
