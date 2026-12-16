@@ -94,6 +94,11 @@ to lower the bar.
 - **`testthat` edition 3**, with snapshots under `tests/testthat/_snaps`. Review a snapshot
   diff rather than accepting it reflexively.
 - Test files are `test-*.R` with a hyphen. ⚠️ `hvtiPlotR` uses `test_*.R`.
+- **A file this package copies into a study for the analyst to edit carries a stamp:** the
+  package, its version and the sha256 of the text copied, as `hvtiRtemplates`' jobs do (`<!--
+  hvtiRtemplates: <template> <version> sha256:<hash> -->`). Keep every text the package has
+  shipped, so an upgrade can find the base an analyst started from. Code called at render time
+  needs no stamp: `renv.lock` and the run record keep the installed commit.
 
 ## Gotchas
 
