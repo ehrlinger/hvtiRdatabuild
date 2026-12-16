@@ -444,7 +444,8 @@
 
 ## hvtiRdatabuild 0.3.2
 
-- The README’s Installation section now leads with `hvtiR::install()`,
+- The README’s Installation section now leads with
+  [`hvtiR::install()`](https://ehrlinger.github.io/hvtiR/reference/install.html),
   which installs the whole HVTI R family in one call, and then gives
   `pak::pak("ehrlinger/hvtiRdatabuild")` for this package alone.
 
@@ -467,9 +468,11 @@
 ## hvtiRdatabuild 0.3.0
 
 - **Now requires R 4.4.0 or newer**, up from 4.1.0, to match the rest of
-  the HVTI family. `hvtiR::install()` installs the members together, and
-  several already required 4.4.0, so on an older R the install failed
-  whatever this package declared. **Now requires hvtiRutilities 1.5.1.**
+  the HVTI family.
+  [`hvtiR::install()`](https://ehrlinger.github.io/hvtiR/reference/install.html)
+  installs the members together, and several already required 4.4.0, so
+  on an older R the install failed whatever this package declared. **Now
+  requires hvtiRutilities 1.5.1.**
 
 - **The build layer.** Three pieces sit between
   [`dw_pull()`](https://ehrlinger.github.io/hvtiRdatabuild/reference/dw_pull.md)

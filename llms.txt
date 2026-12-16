@@ -65,10 +65,12 @@ pak::pak("ehrlinger/hvtiR")
 hvtiR::install()
 ```
 
-`hvtiR::install()` installs every member in one call, so the versions
-the members require of one another resolve together. Update later with
-`hvtiR::update()`, from a fresh R session: it will not overwrite a
-package that is already loaded.
+[`hvtiR::install()`](https://ehrlinger.github.io/hvtiR/reference/install.html)
+installs every member in one call, so the versions the members require
+of one another resolve together. Update later with
+[`hvtiR::update()`](https://ehrlinger.github.io/hvtiR/reference/update.html),
+from a fresh R session: it will not overwrite a package that is already
+loaded.
 
 To install hvtiRdatabuild on its own:
 
