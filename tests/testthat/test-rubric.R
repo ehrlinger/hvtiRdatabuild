@@ -60,7 +60,7 @@ test_that("the analysis-set sidecar carries the record and a POSIXct-readable ti
     t <- as.POSIXct(x, format = "%Y-%m-%dT%H:%M:%S%z")
     expect_false(is.na(t))
   }
-  expect_length(on_disk$provenance$rng_kind, 3L)
+  expect_length(on_disk$provenance$rng_kind, length(RNGkind()))
 })
 
 # ---------------------------------------------------------------------------

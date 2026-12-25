@@ -15,7 +15,7 @@ expect_provenance_record <- function(p) {
   testthat::expect_true(is.character(p$sha) && length(p$sha) == 1L)
   testthat::expect_true(is.character(p$method) && length(p$method) >= 1L)
   testthat::expect_true(is.integer(p$seed) && length(p$seed) == 1L)
-  testthat::expect_true(is.character(p$rng_kind) && length(p$rng_kind) == 3L)
+  testthat::expect_true(is.character(p$rng_kind) && length(p$rng_kind) == length(RNGkind()))
   testthat::expect_true(inherits(p$time, "POSIXct") && length(p$time) == 1L)
 }
 
