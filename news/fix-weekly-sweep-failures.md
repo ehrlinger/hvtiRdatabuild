@@ -8,6 +8,7 @@
 * On Windows, `snapshot_master()` can now rebuild a current master whose parquet
   `lift_master()` or an earlier snapshot read in the same R session, and a rebuilt parquet can
   be written over one already lifted. The key check, the DDL, the load and both parity checks
-  memory-mapped the parquet and left it open until garbage collection, so Windows refused to
+  memory-mapped the parquet or left it open until garbage collection, so Windows refused to
   delete or replace it and the rebuild stopped with "Oracle snapshot already exists". They now
-  read it unmapped and close the file before returning.
+  read it unmapped and close the file before returning, and the parity check reads its sample
+  rows through that closed reader instead of a dataset scan.

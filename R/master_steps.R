@@ -372,9 +372,14 @@ parity_check <- function(con, table, parquet, key, sample_n = 1000L, seed = 1L,
   on <- .parity_join_on(q, key, key_types, dialect)
   db_rows <- DBI::dbGetQuery(con, sprintf("SELECT t.* FROM %s t JOIN %s s ON %s",
                                           q(table), q(tmp), on))
-  pq_rows <- .zap_all(as.data.frame(dplyr::collect(
-    dplyr::semi_join(arrow::open_dataset(parquet), picked, by = key)
-  )))
+  # Through the reader closed on exit, one row group at a time: a dataset scan keeps the file
+  # from being deleted on Windows until garbage collection (ARROW-16421).
+  parts <- lapply(seq_len(reader$num_row_groups) - 1L, function(g) {
+    as.data.frame(dplyr::collect(dplyr::semi_join(reader$ReadRowGroup(g), picked, by = key)))
+  })
+  pq_rows <- .zap_all(
+    if (length(parts)) do.call(rbind, parts) else as.data.frame(reader$ReadTable())
+  )
 
   make_id <- function(d) do.call(paste, c(lapply(d[key], as.character), sep = "\r"))
   pq_rows$.parity_key <- make_id(pq_rows)
