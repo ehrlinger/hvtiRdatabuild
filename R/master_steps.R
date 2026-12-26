@@ -22,13 +22,17 @@
 #' @noRd
 key_verdict <- function(parquet, key, nonnull_only = FALSE) {
   label <- paste(key, collapse = " + ")
-  present <- names(arrow::ParquetFileReader$create(parquet)$GetSchema())
+  # Read through a file closed on exit, and never memory-mapped: on Windows an open
+  # handle or a live map keeps the parquet from being replaced or deleted later.
+  pf <- arrow::ReadableFile$create(parquet)
+  on.exit(pf$close(), add = TRUE)
+  present <- names(arrow::ParquetFileReader$create(pf)$GetSchema())
   if (!all(key %in% present)) {
     return(list(key = label, n_rows = NA_integer_, n_null_key = NA_integer_,
                 n_duplicates = NA_integer_, verdict = "absent"))
   }
   k <- as.data.frame(arrow::read_parquet(parquet,
-                                         col_select = tidyselect::all_of(key)))
+                                         col_select = tidyselect::all_of(key), mmap = FALSE))
   has_null <- !stats::complete.cases(k)
   n_null <- sum(has_null)
   if (nonnull_only) k <- k[!has_null, , drop = FALSE]
@@ -140,7 +144,10 @@ ddl_preflight <- function(types, max_row = 8060L, max_cols = 1024L) {
 #' @keywords internal
 #' @noRd
 master_ddl <- function(parquet, table, schema_name = "dbo") {
-  sch <- arrow::ParquetFileReader$create(parquet)$GetSchema()
+  # Closed on exit and never memory-mapped, as in key_verdict().
+  pf <- arrow::ReadableFile$create(parquet)
+  on.exit(pf$close(), add = TRUE)
+  sch <- arrow::ParquetFileReader$create(pf)$GetSchema()
   cols <- names(sch)
   arrow_types <- vapply(cols, function(v) sch[[v]]$type$ToString(),
                         character(1))
@@ -149,7 +156,7 @@ master_ddl <- function(parquet, table, schema_name = "dbo") {
     if (!at %in% c("string", "large_string", "utf8")) {
       return(mssql_type(at))
     }
-    x <- arrow::read_parquet(parquet, col_select = tidyselect::all_of(v))[[1]]
+    x <- arrow::read_parquet(parquet, col_select = tidyselect::all_of(v), mmap = FALSE)[[1]]
     observed <- if (all(is.na(x))) NA_integer_ else max(nchar(x, type = "chars"), na.rm = TRUE)
     fmt <- attr(x, "format.sas", exact = TRUE)
     declared <- if (!is.null(fmt) && length(fmt) == 1L && !is.na(fmt) &&
@@ -220,7 +227,10 @@ load_parquet <- function(con, parquet, table, log_table = paste0(table, "__load_
   }
   done <- log$row_group
 
-  reader <- arrow::ParquetFileReader$create(parquet)
+  # Closed on exit and never memory-mapped, as in key_verdict().
+  pf <- arrow::ReadableFile$create(parquet)
+  on.exit(pf$close(), add = TRUE)
+  reader <- arrow::ParquetFileReader$create(pf)
   n_groups <- reader$num_row_groups
   loaded <- 0L
   skipped <- 0L
@@ -326,14 +336,17 @@ parity_sql <- function(table, column, is_numeric, is_character, dialect) {
 parity_check <- function(con, table, parquet, key, sample_n = 1000L, seed = 1L,
                          dialect = "mssql") {
   q <- quoter(dialect)
-  reader <- arrow::ParquetFileReader$create(parquet)
+  # Closed on exit and never memory-mapped, as in key_verdict().
+  pf <- arrow::ReadableFile$create(parquet)
+  on.exit(pf$close(), add = TRUE)
+  reader <- arrow::ParquetFileReader$create(pf)
   cols <- names(reader$GetSchema())
 
   db_n <- DBI::dbGetQuery(con, sprintf("SELECT COUNT(*) AS n FROM %s", q(table)))$n
   row_count <- if (as.numeric(db_n) == as.numeric(reader$num_rows)) "match" else "mismatch"
 
   columns <- do.call(rbind, lapply(cols, function(v) {
-    x <- arrow::read_parquet(parquet, col_select = tidyselect::all_of(v))[[1]]
+    x <- arrow::read_parquet(parquet, col_select = tidyselect::all_of(v), mmap = FALSE)[[1]]
     is_num <- is.numeric(unclass(x)) && !inherits(x, c("Date", "POSIXt"))
     is_chr <- is.character(x)
     db <- DBI::dbGetQuery(con, parity_sql(table, v, is_num, is_chr, dialect))
@@ -348,7 +361,8 @@ parity_check <- function(con, table, parquet, key, sample_n = 1000L, seed = 1L,
                stringsAsFactors = FALSE)
   }))
 
-  keys <- as.data.frame(arrow::read_parquet(parquet, col_select = tidyselect::all_of(key)))
+  keys <- as.data.frame(arrow::read_parquet(parquet, col_select = tidyselect::all_of(key),
+                                            mmap = FALSE))
   idx <- withr::with_seed(seed, sample.int(nrow(keys), min(sample_n, nrow(keys))))
   picked <- keys[idx, , drop = FALSE]
   tmp <- if (dialect == "mssql") "#parity_sample_keys" else "parity_sample_keys"
@@ -358,9 +372,14 @@ parity_check <- function(con, table, parquet, key, sample_n = 1000L, seed = 1L,
   on <- .parity_join_on(q, key, key_types, dialect)
   db_rows <- DBI::dbGetQuery(con, sprintf("SELECT t.* FROM %s t JOIN %s s ON %s",
                                           q(table), q(tmp), on))
-  pq_rows <- .zap_all(as.data.frame(dplyr::collect(
-    dplyr::semi_join(arrow::open_dataset(parquet), picked, by = key)
-  )))
+  # Through the reader closed on exit, one row group at a time: a dataset scan keeps the file
+  # from being deleted on Windows until garbage collection (ARROW-16421).
+  parts <- lapply(seq_len(reader$num_row_groups) - 1L, function(g) {
+    as.data.frame(dplyr::collect(dplyr::semi_join(reader$ReadRowGroup(g), picked, by = key)))
+  })
+  pq_rows <- .zap_all(
+    if (length(parts)) do.call(rbind, parts) else as.data.frame(reader$ReadTable())
+  )
 
   make_id <- function(d) do.call(paste, c(lapply(d[key], as.character), sep = "\r"))
   pq_rows$.parity_key <- make_id(pq_rows)
@@ -411,12 +430,15 @@ parity_summary <- function(res) {
 #' @noRd
 parity_full <- function(con, table, parquet, key, dialect = "mssql") {
   q <- quoter(dialect)
-  reader <- arrow::ParquetFileReader$create(parquet)
+  # Closed on exit and never memory-mapped, as in key_verdict().
+  pf <- arrow::ReadableFile$create(parquet)
+  on.exit(pf$close(), add = TRUE)
+  reader <- arrow::ParquetFileReader$create(pf)
   cols <- setdiff(names(reader$GetSchema()), key)
   make_id <- function(d) do.call(paste, c(lapply(d[key], as.character), sep = "\r"))
   rows <- lapply(cols, function(v) {
     pq <- .zap_all(as.data.frame(
-      arrow::read_parquet(parquet, col_select = tidyselect::all_of(c(key, v)))
+      arrow::read_parquet(parquet, col_select = tidyselect::all_of(c(key, v)), mmap = FALSE)
     ))
     db <- DBI::dbGetQuery(con, sprintf("SELECT %s FROM %s",
                                        paste(q(c(key, v)), collapse = ", "), q(table)))
@@ -428,7 +450,8 @@ parity_full <- function(con, table, parquet, key, dialect = "mssql") {
     ok <- isTRUE(cmp$verdict %in% c("identical", "within_tolerance")) && rows_complete
     data.frame(variable = v, verdict = if (ok) "match" else "mismatch", stringsAsFactors = FALSE)
   })
-  pq_keys <- as.data.frame(arrow::read_parquet(parquet, col_select = tidyselect::all_of(key)))
+  pq_keys <- as.data.frame(arrow::read_parquet(parquet, col_select = tidyselect::all_of(key),
+                                               mmap = FALSE))
   db_keys <- DBI::dbGetQuery(con, sprintf("SELECT %s FROM %s",
                                           paste(q(key), collapse = ", "), q(table)))
   keys_match <- identical(sort(make_id(pq_keys)), sort(make_id(db_keys)))

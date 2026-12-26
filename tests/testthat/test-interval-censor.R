@@ -69,7 +69,8 @@ test_that("it stops, naming a count and no value, on what it cannot read", {
   expect_error(ic(scan, found, exit = surgery + 400), "exit must be numeric years")
   expect_error(ic(scan, found, exit = as.character(exit)), "exit must be numeric years")
   expect_error(ic(scan, found, exit = c(4, Inf, 5, 6)), "1 row has an infinite upper")
-  expect_error(ic(as.Date(c(NA, NA, "2022-01-01", Inf)), found, exit = exit),
+  # the infinite date is built from a number: before R 4.6.0 as.Date("Inf") is NA
+  expect_error(ic(c(as.Date(c(NA, NA, "2022-01-01")), as.Date(Inf)), found, exit = exit),
                "1 row has an infinite upper")
   expect_error(interval_censor(as.Date(c(Inf, 0, 0, 0)), scan, found, exit = exit),
                "1 row has no origin date")

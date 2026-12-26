@@ -229,6 +229,37 @@ test_that("parity_check catches a changed value and a missing row, aggregates on
   expect_true(res$row_count == "mismatch", label = "a missing row fails the row count")
 })
 
+test_that("parity_check reads its sample across row groups", {
+  skip_if_not_installed("arrow")
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("DBI")
+  skip_if_not_installed("dplyr")
+  skip_if_not_installed("withr")
+  skip_if_not_installed("tidyselect")
+
+  # The sample rows are read one row group at a time, so keys in later groups, and groups
+  # that hold no sampled key, must still give one row per sampled key.
+  d <- data.frame(id = paste0("K", 1:5), dt_surg = as.Date("2020-01-01") + 0:4,
+                  age = c(60, 61, 62, 63, 64), stringsAsFactors = FALSE)
+  pq <- withr::local_tempfile(fileext = ".parquet")
+  arrow::write_parquet(d, pq, chunk_size = 2)   # three row groups: 2, 2, 1
+
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "base", d)
+
+  for (n in c(1L, 5L)) {
+    res <- parity_check(con, "base", pq, c("id", "dt_surg"), sample_n = n, dialect = "duckdb")
+    expect_true(res$verdict == "pass", label = paste("an exact load passes with a sample of", n))
+    expect_true(all(res$sample$verdict == "match"), label = paste("a sample of", n, "matches"))
+  }
+
+  DBI::dbExecute(con, "UPDATE base SET age = 99 WHERE id = 'K5'")
+  res <- parity_check(con, "base", pq, c("id", "dt_surg"), sample_n = 5L, dialect = "duckdb")
+  expect_true(res$sample$verdict[res$sample$variable == "age"] == "mismatch",
+              label = "a changed value in the last row group fails the sample")
+})
+
 test_that("parity_full catches a compensating swap that parity_check's aggregates miss", {
   skip_if_not_installed("arrow")
   skip_if_not_installed("duckdb")

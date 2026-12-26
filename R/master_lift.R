@@ -118,7 +118,12 @@ lift_master <- function(config, con, parquet, dry_run = TRUE, dialect = "mssql")
         DBI::dbExecute(con, sub("CREATE TABLE [dbo].", "CREATE TABLE ", ddl$sql,
                                 fixed = TRUE))
       } else {
-        proto <- as.data.frame(arrow::ParquetFileReader$create(parquet)$ReadRowGroup(0L))
+        # Closed once read and never memory-mapped, as in key_verdict().
+        pf <- arrow::ReadableFile$create(parquet)
+        proto <- tryCatch(
+          as.data.frame(arrow::ParquetFileReader$create(pf)$ReadRowGroup(0L)),
+          finally = pf$close()
+        )
         DBI::dbCreateTable(con, base, .zap_all(proto)[0, , drop = FALSE])
       }
     })
